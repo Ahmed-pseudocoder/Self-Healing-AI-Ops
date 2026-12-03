@@ -23,6 +23,7 @@ import { DiagnosisCard } from "@/components/incident/DiagnosisCard";
 import { EvidenceList } from "@/components/incident/EvidenceList";
 import { IncidentStream, reachedStages } from "@/components/incident/IncidentStream";
 import { LoopRing } from "@/components/incident/LoopRing";
+import { SymptomCard } from "@/components/incident/SymptomCard";
 import { Timeline } from "@/components/incident/Timeline";
 import { VerificationStrip } from "@/components/incident/VerificationStrip";
 import { ApprovalPanel } from "@/components/safety/ApprovalPanel";
@@ -104,6 +105,10 @@ export default function OperationsPage() {
     () => [...activeIncidents, ...pastIncidents],
     [activeIncidents, pastIncidents],
   );
+
+  useEffect(() => {
+    setOpenEvidence("");
+  }, [selectedId]);
 
   // The History page (and approved-run links) target /?incident=<id>.
   // Keep URL arrival and browser history transitions aligned with selection.
@@ -269,6 +274,14 @@ export default function OperationsPage() {
     : "";
   const evidence = inspected?.rca?.evidence ?? [];
   const cited = inspected?.rca?.diagnosis?.evidence_ids ?? [];
+  const quietNoFault =
+    inspected?.status === "NO_FAULT" &&
+    !inspected.rca &&
+    !inspected.decision &&
+    !inspected.action &&
+    !inspected.planned_action &&
+    !inspected.verification &&
+    !inspected.unwind;
 
   const recordOutcome = (outcome: DecisionOutcome): void => {
     const isTerminal =
@@ -659,25 +672,43 @@ export default function OperationsPage() {
               }}
             />
           )}
-          <EvidenceList
-            items={evidence}
-            citedIds={cited}
-            openId={openEvidence}
-            onOpenChange={setOpenEvidence}
-          />
-          <DiagnosisCard
-            rca={inspected?.rca ?? null}
-            onCitationClick={setOpenEvidence}
-          />
-          <ActionPlan
-            action={inspected?.action ?? null}
-            plannedAction={inspected?.planned_action ?? null}
-            unwind={inspected?.unwind ?? null}
-          />
-          <VerificationStrip
-            verification={inspected?.verification ?? null}
+          <SymptomCard
             incident={inspected}
+            detection={inspected?.detection ?? null}
           />
+          {!quietNoFault && (
+            <>
+              <EvidenceList
+                key={`evidence-${inspected?.incident_id ?? "none"}`}
+                items={evidence}
+                citedIds={cited}
+                openId={openEvidence}
+                onOpenChange={setOpenEvidence}
+                hasRca={Boolean(inspected?.rca)}
+                detectionEvidenceCount={inspected?.detection?.evidence.length ?? 0}
+              />
+              <DiagnosisCard
+                key={`diagnosis-${inspected?.incident_id ?? "none"}`}
+                rca={inspected?.rca ?? null}
+                onCitationClick={setOpenEvidence}
+                availableEvidenceIds={evidence.map((e) => e.eid)}
+                incidentStatus={inspected?.status ?? ""}
+                diagnosedBy={inspected?.diagnosed_by ?? ""}
+              />
+              <ActionPlan
+                action={inspected?.action ?? null}
+                plannedAction={inspected?.planned_action ?? null}
+                unwind={inspected?.unwind ?? null}
+                decision={inspected?.decision ?? null}
+                status={inspected?.status ?? ""}
+                awaitingApproval={Boolean(inspected?.awaiting_approval)}
+              />
+              <VerificationStrip
+                verification={inspected?.verification ?? null}
+                incident={inspected}
+              />
+            </>
+          )}
         </aside>
       </div>
     </div>

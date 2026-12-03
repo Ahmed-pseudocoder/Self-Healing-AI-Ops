@@ -26,6 +26,7 @@ import type { Rca } from "@/lib/api";
 import { faultName } from "@/lib/faults";
 
 const SEGMENTS = 5;
+const TERMINAL_NO_RCA = new Set(["RESOLVED", "ESCALATED", "APPROVED", "NO_FAULT"]);
 
 function ConfidenceBar({ value }: { value: number }) {
   const filled = Math.round(value * SEGMENTS);
@@ -56,20 +57,28 @@ function ConfidenceBar({ value }: { value: number }) {
 export function DiagnosisCard({
   rca,
   onCitationClick,
+  availableEvidenceIds,
+  incidentStatus = "",
+  diagnosedBy = "",
 }: {
   rca: Rca | null;
   onCitationClick: (eid: string) => void;
+  availableEvidenceIds?: readonly string[];
+  incidentStatus?: string;
+  diagnosedBy?: string;
 }) {
   const [showRuledOut, setShowRuledOut] = useState(false);
   const diagnosis = rca?.diagnosis ?? null;
 
   if (!rca) {
+    const finishedWithoutRca = TERMINAL_NO_RCA.has(incidentStatus);
     return (
       <div className="k-card">
         <h3>Root-cause analysis (RCA)</h3>
         <p className="k-sm k-muted" style={{ margin: "8px 0 0" }}>
-          No diagnosis yet. The LLM RCA stage runs after deterministic detection
-          finds a fault, and never before.
+          {finishedWithoutRca
+            ? `No LLM root-cause analysis was recorded for this run${diagnosedBy ? ` (${diagnosedBy})` : ""}.`
+            : "No diagnosis yet. The LLM RCA stage runs after deterministic detection finds a fault, and never before."}
         </p>
       </div>
     );
@@ -78,33 +87,73 @@ export function DiagnosisCard({
   if (!diagnosis) {
     const honest = /insufficient|unknown/i.test(rca.error ?? "");
     return (
-      <div className="k-card">
+      <div
+        className="k-card"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "var(--k-space-2)",
+          minWidth: 0,
+        }}
+      >
         <h3>Root-cause analysis (RCA)</h3>
         <p
           className="k-sm"
           style={{
-            margin: "8px 0 0",
+            margin: 0,
             color: honest ? "var(--k-text-muted)" : "var(--k-risk-high)",
             display: "flex",
             gap: 8,
-            alignItems: "center",
+            alignItems: "flex-start",
+            overflowWrap: "anywhere",
           }}
         >
           <Icon name={honest ? "info" : "cross"} />
-          {honest
-            ? "Not enough evidence to diagnose."
-            : rca.error || "The diagnosis could not be read."}
+          <span>
+            {honest
+              ? "Not enough evidence to diagnose."
+              : rca.error
+                ? `RCA error: ${rca.error}`
+                : "RCA recorded no diagnosis."}
+          </span>
         </p>
+        {(rca.model || rca.provider) && (
+          <p className="k-xs k-faint" style={{ margin: 0 }}>
+            Model: <span className="k-mono-sm">{rca.model || "unknown"}</span>
+            {rca.provider ? ` via ${rca.provider}` : ""}
+          </p>
+        )}
+        {rca.evidence_problems.length > 0 && (
+          <ul
+            className="k-xs k-muted"
+            style={{ margin: 0, paddingLeft: 18, overflowWrap: "anywhere" }}
+          >
+            {rca.evidence_problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        )}
       </div>
     );
   }
 
   const approved = rca.approved;
+  const availableSet = availableEvidenceIds
+    ? new Set(availableEvidenceIds)
+    : null;
+  const missingCitations = availableSet
+    ? diagnosis.evidence_ids.filter((eid) => !availableSet.has(eid))
+    : [];
 
   return (
     <div
       className="k-card"
-      style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "var(--k-space-3)",
+        minWidth: 0,
+      }}
     >
       <div>
         {/* Named, because the heading below is the fault itself: with no
@@ -112,13 +161,14 @@ export function DiagnosisCard({
         <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
           Root-cause analysis (RCA)
         </p>
-        <h3 style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <h3 style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
           <span className="k-mono">{diagnosis.fault_class}</span>
           <span>{faultName(diagnosis.fault_class, diagnosis.fault_name)}</span>
         </h3>
-        <p className="k-sm k-muted" style={{ margin: "4px 0 0" }}>
+        <p className="k-sm k-muted" style={{ margin: "4px 0 0", overflowWrap: "anywhere" }}>
           on <span className="k-mono-sm">{diagnosis.service}</span> · diagnosed by{" "}
-          <span className="k-mono-sm">{rca.model}</span> in {rca.latency_s}s
+          <span className="k-mono-sm">{rca.model}</span>
+          {rca.provider ? ` (${rca.provider})` : ""} in {rca.latency_s}s
         </p>
       </div>
 
@@ -148,61 +198,126 @@ export function DiagnosisCard({
         </span>
       </p>
 
-      <div>
+      <div style={{ minWidth: 0 }}>
         <h4 className="k-xs k-muted" style={{ margin: "0 0 6px", fontWeight: 500 }}>
           Cited evidence
         </h4>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          {diagnosis.evidence_ids.map((eid) => (
-            <button
-              key={eid}
-              type="button"
-              onClick={() => onCitationClick(eid)}
-              className="k-mono-sm"
-              style={{
-                padding: "3px 8px",
-                minHeight: 24,
-                borderRadius: "var(--k-radius-sm)",
-                border: "1px solid var(--k-border-strong)",
-                background: "var(--k-surface-raised)",
-                color: "var(--k-text)",
-              }}
-            >
-              {eid}
-            </button>
-          ))}
+          {diagnosis.evidence_ids.map((eid) => {
+            const available = !availableSet || availableSet.has(eid);
+            if (!available) {
+              return (
+                <span
+                  key={eid}
+                  className="k-mono-sm"
+                  style={{
+                    padding: "3px 8px",
+                    minHeight: 24,
+                    borderRadius: "var(--k-radius-sm)",
+                    border: "1px dashed var(--k-risk-med)",
+                    background: "var(--k-risk-med-bg)",
+                    color: "var(--k-risk-med)",
+                  }}
+                >
+                  {eid} (unavailable)
+                </span>
+              );
+            }
+            return (
+              <button
+                key={eid}
+                type="button"
+                onClick={() => onCitationClick(eid)}
+                className="k-mono-sm"
+                style={{
+                  padding: "3px 8px",
+                  minHeight: 24,
+                  borderRadius: "var(--k-radius-sm)",
+                  border: "1px solid var(--k-border-strong)",
+                  background: "var(--k-surface-raised)",
+                  color: "var(--k-text)",
+                }}
+              >
+                {eid}
+              </button>
+            );
+          })}
         </div>
+        {missingCitations.length > 0 && (
+          <p className="k-xs" style={{ margin: "6px 0 0", color: "var(--k-risk-med)" }}>
+            Missing from payload: {missingCitations.join(", ")} (evidence item unavailable).
+          </p>
+        )}
       </div>
 
       {/* Collapsed, like the checks below: at 340px it ran to ~240px and
-          pushed the plan and verification off a 720px screen. The cited
-          evidence above is the trust mechanism (§7.5); this is its prose. */}
+          pushed the plan and verification off a 720px screen. */}
       {diagnosis.reasoning && (
         <details>
           <summary className="k-xs k-muted" style={{ cursor: "pointer", minHeight: 24 }}>
             Model&apos;s reasoning
           </summary>
-          <p className="k-sm k-muted" style={{ margin: "6px 0 0" }}>
+          <p
+            className="k-sm k-muted"
+            style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}
+          >
             {diagnosis.reasoning}
           </p>
         </details>
       )}
 
-      <p
-        className="k-sm"
+      <div
         style={{
-          margin: 0,
           display: "flex",
-          gap: 8,
-          alignItems: "center",
-          color: approved ? "var(--k-risk-low)" : "var(--k-risk-high)",
+          flexDirection: "column",
+          gap: 4,
+          padding: "var(--k-space-2) var(--k-space-3)",
+          borderRadius: "var(--k-radius-sm)",
+          background: "var(--k-surface-sunken)",
+          minWidth: 0,
         }}
       >
-        <Icon name={approved ? "check" : "cross"} />
-        {approved
-          ? `Validation accepted · approved action ${rca.approved_action}`
-          : "Validation rejected this diagnosis · nothing was executed"}
-      </p>
+        <p className="k-xs k-muted" style={{ margin: 0 }}>
+          Model suggestion:{" "}
+          <span className="k-mono-sm" style={{ color: "var(--k-text)" }}>
+            {diagnosis.candidate_repair || "none"}
+          </span>
+        </p>
+        <p
+          className="k-sm"
+          style={{
+            margin: 0,
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            color: approved ? "var(--k-risk-low)" : "var(--k-risk-high)",
+            overflowWrap: "anywhere",
+          }}
+        >
+          <Icon name={approved ? "check" : "cross"} />
+          <span>
+            {approved
+              ? `Validation accepted · approved action ${rca.approved_action}`
+              : "Validation rejected this diagnosis · nothing was executed"}
+          </span>
+        </p>
+      </div>
+
+      {rca.evidence_problems.length > 0 && (
+        <details>
+          <summary className="k-xs k-muted" style={{ cursor: "pointer", minHeight: 24 }}>
+            Evidence collection notes ({rca.evidence_problems.length})
+          </summary>
+          <ul
+            className="k-xs k-muted"
+            style={{ margin: "6px 0 0", paddingLeft: 18, overflowWrap: "anywhere" }}
+          >
+            {rca.evidence_problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {diagnosis.rejected_alternatives.length > 0 && (
         <div>
@@ -227,7 +342,11 @@ export function DiagnosisCard({
           {showRuledOut && (
             <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
               {diagnosis.rejected_alternatives.map((alt) => (
-                <li key={alt.fault_class} className="k-sm k-muted">
+                <li
+                  key={alt.fault_class}
+                  className="k-sm k-muted"
+                  style={{ overflowWrap: "anywhere" }}
+                >
                   <span className="k-mono-sm">{alt.fault_class}</span> — {alt.reason}
                 </li>
               ))}
@@ -258,7 +377,7 @@ export function DiagnosisCard({
                 >
                   <Icon name={check.passed ? "check" : "cross"} />
                 </span>
-                <span>
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   <span className="k-mono-sm">{check.name}</span>{" "}
                   <span className="k-muted">{check.detail}</span>
                   <span className="k-sr-only">
@@ -274,7 +393,11 @@ export function DiagnosisCard({
       {!approved && rca.validation?.rejection_reasons.length ? (
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           {rca.validation.rejection_reasons.map((reason) => (
-            <li key={reason} className="k-sm" style={{ color: "var(--k-risk-high)" }}>
+            <li
+              key={reason}
+              className="k-sm"
+              style={{ color: "var(--k-risk-high)", overflowWrap: "anywhere" }}
+            >
               {sentence(reason)}
             </li>
           ))}
