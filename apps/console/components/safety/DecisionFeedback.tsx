@@ -218,7 +218,11 @@ export function DecisionFeedback({
         {summaryText}
       </p>
 
-      {(linkedRunId || (onCheckStatus && (outcome.kind === "uncertain" || outcome.kind === "conflict"))) && (
+      {(linkedRunId ||
+        (onCheckStatus &&
+          (outcome.kind === "uncertain" ||
+            outcome.kind === "conflict" ||
+            outcome.kind === "error"))) && (
         <div
           style={{
             display: "flex",
@@ -249,7 +253,9 @@ export function DecisionFeedback({
             </Link>
           )}
           {onCheckStatus &&
-            (outcome.kind === "uncertain" || outcome.kind === "conflict") && (
+            (outcome.kind === "uncertain" ||
+              outcome.kind === "conflict" ||
+              outcome.kind === "error") && (
               <button
                 type="button"
                 disabled={checking}

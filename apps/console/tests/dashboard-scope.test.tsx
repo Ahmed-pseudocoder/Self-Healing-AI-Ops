@@ -171,6 +171,12 @@ describe("live health signals and telemetry freshness", () => {
 
     render(<SystemHealth system={unreachableTarget} error="" stale={false} />);
     expect(screen.getByText("Critical")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Target application failing, Target database unknown, Ollama, target path unknown/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Target database failing|Ollama, target path failing/),
+    ).not.toBeInTheDocument();
     const targetAppRow = screen.getByText("Target application").closest("li")!;
     const targetDbRow = screen.getByText("Target database").closest("li")!;
     const targetLlmRow = screen.getByText("Ollama, target path").closest("li")!;
@@ -179,6 +185,21 @@ describe("live health signals and telemetry freshness", () => {
     expect(within(targetDbRow).queryByText("failing")).not.toBeInTheDocument();
     expect(within(targetLlmRow).getByText("unknown")).toBeInTheDocument();
     expect(within(targetLlmRow).queryByText("failing")).not.toBeInTheDocument();
+
+    // (c) Genuinely observed downstream failure stays marked failing alongside unknown peers
+    const mixedTarget = {
+      ...fx.system,
+      dependencies: [
+        { name: "Target application", ok: false, detail: "ConnectionRefusedError", endpoint: "http://localhost:8000/healthz" },
+        { name: "Target database", ok: false, detail: "timeout connecting to postgres:5432", endpoint: "postgres" },
+        { name: "Ollama, target path", ok: false, detail: "unknown: the target is unreachable", endpoint: "via Toxiproxy" },
+      ],
+    };
+    const mixedHealth = deriveTargetHealth(mixedTarget, "", false, []);
+    expect(mixedHealth.severity).toBe("Critical");
+    expect(mixedHealth.reason).toBe(
+      "Target application failing, Target database failing, Ollama, target path unknown",
+    );
   });
 
   it("surfaces a distinct safety-policy warning beside controls when mode_is_enforced is false", async () => {

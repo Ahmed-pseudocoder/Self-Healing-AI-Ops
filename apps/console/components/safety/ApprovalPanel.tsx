@@ -15,7 +15,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Icon } from "../ui/Icon";
 import { RiskBadge, sentence } from "../ui/pills";
@@ -61,8 +61,16 @@ export function ApprovalPanel({
 }: {
   incident: Incident;
   onDecided: () => void;
-  onOutcome?: (outcome: DecisionOutcome) => void;
+  onOutcome?: (outcome: DecisionOutcome, inlineToken?: string) => void;
 }) {
+  const instanceToken = useId();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [readToEnd, setReadToEnd] = useState(false);
   const [reason, setReason] = useState("");
   // ONE value for what the operator is doing, not separate flags: prevents
@@ -145,7 +153,7 @@ export function ApprovalPanel({
 
   const emitOutcome = (outcome: DecisionOutcome): void => {
     if (onOutcome) {
-      onOutcome(outcome);
+      onOutcome(outcome, mountedRef.current ? instanceToken : undefined);
     } else {
       setStandaloneOutcome(outcome);
     }

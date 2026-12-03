@@ -57,6 +57,12 @@ import {
 // full table used to sit under this list, 3654px down a 210px box.
 const STREAM_MAX = 8;
 
+type StoredDecisionNotice = {
+  outcome: DecisionOutcome;
+  inlineToken?: string;
+  showWhileAway: boolean;
+};
+
 const ONE_LINE: React.CSSProperties = {
   minWidth: 0,
   whiteSpace: "nowrap",
@@ -89,7 +95,7 @@ export default function OperationsPage() {
   const [openEvidence, setOpenEvidence] = useState("");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
-  const [decisionNotices, setDecisionNotices] = useState<DecisionOutcome[]>([]);
+  const [decisionNotices, setDecisionNotices] = useState<StoredDecisionNotice[]>([]);
   const [focusNoticeId, setFocusNoticeId] = useState("");
   const [checkingNoticeId, setCheckingNoticeId] = useState("");
   const selectedIdRef = useRef(selectedId);
@@ -117,6 +123,13 @@ export default function OperationsPage() {
 
   useEffect(() => {
     setOpenEvidence("");
+    setDecisionNotices((prev) =>
+      prev.some((entry) => entry.inlineToken)
+        ? prev.map((entry) =>
+            entry.inlineToken ? { ...entry, inlineToken: undefined } : entry,
+          )
+        : prev,
+    );
   }, [selectedId]);
 
   // The History page (and approved-run links) target /?incident=<id>.
@@ -292,22 +305,38 @@ export default function OperationsPage() {
     !inspected.verification &&
     !inspected.unwind;
 
-  const recordOutcome = (outcome: DecisionOutcome): void => {
+  const recordOutcome = (
+    outcome: DecisionOutcome,
+    inlineToken?: string,
+    preserveAwayVisibility = false,
+  ): void => {
     const isTerminal =
       outcome.kind === "approved" ||
       outcome.kind === "rejected" ||
       outcome.kind === "reconciled";
-    // Non-terminal outcomes render inline inside the active ApprovalPanel;
-    // elevate them to dashboard notices only when they arrive after the
-    // operator has switched away to another incident.
-    if (!isTerminal && outcome.incidentId === selectedIdRef.current) return;
+    const shownInlineOnActivePanel =
+      !isTerminal &&
+      Boolean(inlineToken) &&
+      outcome.incidentId === selectedIdRef.current;
     if (isTerminal && outcome.incidentId === selectedIdRef.current) {
       setFocusNoticeId(outcome.incidentId);
     }
-    setDecisionNotices((prev) => [
-      outcome,
-      ...prev.filter((item) => item.incidentId !== outcome.incidentId),
-    ]);
+    setDecisionNotices((prev) => {
+      const existing = prev.find((item) => item.outcome.incidentId === outcome.incidentId);
+      const showWhileAway =
+        isTerminal ||
+        !shownInlineOnActivePanel ||
+        (preserveAwayVisibility && Boolean(existing?.showWhileAway));
+      const nextEntry: StoredDecisionNotice = {
+        outcome,
+        inlineToken: shownInlineOnActivePanel ? inlineToken : undefined,
+        showWhileAway,
+      };
+      return [
+        nextEntry,
+        ...prev.filter((item) => item.outcome.incidentId !== outcome.incidentId),
+      ];
+    });
   };
 
   const checkOutcomeStatus = async (incidentId: string): Promise<void> => {
@@ -335,13 +364,17 @@ export default function OperationsPage() {
           refreshSystem();
           refreshSafety();
         } else {
-          recordOutcome({
-            incidentId,
-            kind: "uncertain",
-            attempted: "approve",
-            detail: `Read-only check confirms ${incidentId} is still awaiting approval.`,
-            awaitingStill: true,
-          });
+          recordOutcome(
+            {
+              incidentId,
+              kind: "uncertain",
+              attempted: "approve",
+              detail: `Read-only check confirms ${incidentId} is still awaiting approval.`,
+              awaitingStill: true,
+            },
+            undefined,
+            true,
+          );
         }
         return;
       }
@@ -350,25 +383,34 @@ export default function OperationsPage() {
     } finally {
       setCheckingNoticeId("");
     }
-    recordOutcome({
-      incidentId,
-      kind: "uncertain",
-      attempted: "approve",
-      detail: `Cannot reach the Kavach control plane to confirm ${incidentId}'s status. Check again before retrying.`,
-      awaitingStill: null,
-    });
+    recordOutcome(
+      {
+        incidentId,
+        kind: "uncertain",
+        attempted: "approve",
+        detail: `Cannot reach the Kavach control plane to confirm ${incidentId}'s status. Check again before retrying.`,
+        awaitingStill: null,
+      },
+      undefined,
+      true,
+    );
   };
 
-  const visibleNotices = decisionNotices.filter(
-    (notice) =>
-      !(
-        inspected?.awaiting_approval &&
-        notice.incidentId === inspected.incident_id &&
-        (notice.kind === "uncertain" ||
-          notice.kind === "conflict" ||
-          notice.kind === "error")
-      ),
-  );
+  const visibleNotices = decisionNotices
+    .filter((entry) => {
+      const { outcome } = entry;
+      const isTerminal =
+        outcome.kind === "approved" ||
+        outcome.kind === "rejected" ||
+        outcome.kind === "reconciled";
+      if (isTerminal) return true;
+      if (outcome.incidentId === inspected?.incident_id) {
+        // Hide only while the same mounted ApprovalPanel instance displays it inline.
+        return !(inspected.awaiting_approval && entry.inlineToken);
+      }
+      return entry.showWhileAway;
+    })
+    .map((entry) => entry.outcome);
   const viewingOtherApp =
     appFilter !== ALL_APPS &&
     Boolean(system?.project) &&
@@ -704,7 +746,7 @@ export default function OperationsPage() {
               onCheckStatus={(id) => void checkOutcomeStatus(id)}
               onDismiss={(id) =>
                 setDecisionNotices((prev) =>
-                  prev.filter((item) => item.incidentId !== id),
+                  prev.filter((item) => item.outcome.incidentId !== id),
                 )
               }
             />

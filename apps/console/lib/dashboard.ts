@@ -125,6 +125,19 @@ export function buildAppOptions(
   return options;
 }
 
+export type ProbeState = "ok" | "unknown" | "failing";
+
+/** Single source of truth for classifying /v1/system dependency probes. */
+export function classifyProbe(
+  dependency: Pick<System["dependencies"][number], "ok" | "detail">,
+): ProbeState {
+  if (dependency.ok) return "ok";
+  if (/^unknown\b/i.test(dependency.detail.trim())) {
+    return "unknown";
+  }
+  return "failing";
+}
+
 export function deriveTargetHealth(
   system: System | null,
   error: string,
@@ -182,22 +195,38 @@ export function deriveTargetHealth(
   }
 
   const appDep = targetDeps.find((d) => d.name === "Target application");
-  const failing = targetDeps.filter((d) => !d.ok);
+  const failing = targetDeps.filter((d) => classifyProbe(d) === "failing");
+  const unknown = targetDeps.filter((d) => classifyProbe(d) === "unknown");
+  const formatProbeIssues = (): string =>
+    [
+      ...failing.map((d) => `${d.name} failing`),
+      ...unknown.map((d) => `${d.name} unknown`),
+    ].join(", ");
 
-  if ((appDep && !appDep.ok) || failing.length === targetDeps.length) {
+  if (failing.length === 0 && unknown.length === targetDeps.length) {
     return {
-      severity: "Critical",
-      reason: failing.map((d) => `${d.name} failing`).join(", "),
+      severity: "Unavailable",
+      reason: formatProbeIssues(),
       targetDeps,
       platformDeps,
       lifecycleLabel,
     };
   }
 
-  if (failing.length > 0) {
+  if ((appDep && classifyProbe(appDep) === "failing") || failing.length === targetDeps.length) {
+    return {
+      severity: "Critical",
+      reason: formatProbeIssues(),
+      targetDeps,
+      platformDeps,
+      lifecycleLabel,
+    };
+  }
+
+  if (failing.length > 0 || unknown.length > 0) {
     return {
       severity: "Degraded",
-      reason: failing.map((d) => `${d.name} failing`).join(", "),
+      reason: formatProbeIssues(),
       targetDeps,
       platformDeps,
       lifecycleLabel,

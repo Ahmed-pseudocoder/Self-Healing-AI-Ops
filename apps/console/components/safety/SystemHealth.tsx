@@ -16,7 +16,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { formatSnapshotAge } from "../ui/Page";
 import { OkText, StatePill } from "../ui/pills";
 import type { FleetMetrics, Incident, System } from "@/lib/api";
-import { deriveTargetHealth, type HealthSeverity } from "@/lib/dashboard";
+import { classifyProbe, deriveTargetHealth, type HealthSeverity } from "@/lib/dashboard";
 
 const SEVERITY_STYLE: Record<
   HealthSeverity,
@@ -61,16 +61,6 @@ function Readout({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-function probeStatus(dependency: System["dependencies"][number]): {
-  kind: "ok" | "unknown" | "failing";
-} {
-  if (dependency.ok) return { kind: "ok" };
-  if (/^unknown\b/i.test(dependency.detail.trim())) {
-    return { kind: "unknown" };
-  }
-  return { kind: "failing" };
-}
-
 function DependencyList({
   title,
   items,
@@ -100,7 +90,7 @@ function DependencyList({
       </h3>
       <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {items.map((dependency) => {
-          const status = probeStatus(dependency);
+          const statusKind = classifyProbe(dependency);
           return (
             <li
               key={dependency.name}
@@ -119,7 +109,7 @@ function DependencyList({
               >
                 <span className="k-sm">{dependency.name}</span>
                 <span className="k-xs">
-                  {status.kind === "unknown" ? (
+                  {statusKind === "unknown" ? (
                     <span
                       style={{
                         display: "inline-flex",
@@ -133,7 +123,7 @@ function DependencyList({
                     </span>
                   ) : (
                     <OkText
-                      ok={status.kind === "ok"}
+                      ok={statusKind === "ok"}
                       okWord="ok"
                       badWord="failing"
                     />

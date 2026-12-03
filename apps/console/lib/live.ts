@@ -189,13 +189,16 @@ export function usePolled<T>(
 
   useEffect(() => {
     let cancelled = false;
+    let requestSeq = 0;
     setLoading(true);
     const run = (): void => {
+      const seq = ++requestSeq;
       // Two handlers: `api.GET` REJECTS when the server is down (see
-      // useLoadUntilReady below for the bug that taught this).
+      // useLoadUntilReady below for the bug that taught this). Only the latest
+      // issued request may commit so overlapping polls cannot undo recovery.
       fetcher().then(
         (r) => {
-          if (cancelled) return;
+          if (cancelled || seq !== requestSeq) return;
           setLoading(false);
           if (r.data !== undefined) {
             setData(r.data);
@@ -206,10 +209,9 @@ export function usePolled<T>(
           }
         },
         () => {
-          if (!cancelled) {
-            setLoading(false);
-            setFailed(true);
-          }
+          if (cancelled || seq !== requestSeq) return;
+          setLoading(false);
+          setFailed(true);
         },
       );
     };
@@ -238,59 +240,89 @@ export function usePolled<T>(
 
 /**
  * One incident's stored timeline with loading/error distinction for `/traces`.
+ * Preserves previously loaded timings for the same incident across retries and
+ * clears synchronously when switching to another incident.
  */
 export function useStoredEventsState(incidentId: string): {
   events: LoopEvent[];
   loading: boolean;
   failed: boolean;
+  stale: boolean;
+  lastReceivedAt: string;
   refresh: () => void;
 } {
-  const [events, setEvents] = useState<LoopEvent[]>([]);
+  const [snapshot, setSnapshot] = useState<{
+    incidentId: string;
+    events: LoopEvent[];
+    lastReceivedAt: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [tick, setTick] = useState(0);
+  const runRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     let cancelled = false;
-    setEvents([]);
+    let requestSeq = 0;
     setFailed(false);
     if (!incidentId) {
+      setSnapshot(null);
       setLoading(false);
       return;
     }
-    setLoading(true);
-    api
-      .GET("/v1/incidents/{incident_id}/events", {
-        params: { path: { incident_id: incidentId } },
-      })
-      .then(
-        ({ data, error }) => {
-          if (cancelled) return;
-          setLoading(false);
-          if (error || !data) {
-            setFailed(true);
-            return;
-          }
-          setFailed(false);
-          setEvents(data);
-        },
-        () => {
-          if (!cancelled) {
+
+    const run = (): void => {
+      const seq = ++requestSeq;
+      setLoading(true);
+      api
+        .GET("/v1/incidents/{incident_id}/events", {
+          params: { path: { incident_id: incidentId } },
+        })
+        .then(
+          ({ data, error }) => {
+            if (cancelled || seq !== requestSeq) return;
+            setLoading(false);
+            if (error || !data) {
+              setFailed(true);
+              return;
+            }
+            setFailed(false);
+            setSnapshot({
+              incidentId,
+              events: data,
+              lastReceivedAt: new Date().toISOString(),
+            });
+          },
+          () => {
+            if (cancelled || seq !== requestSeq) return;
             setLoading(false);
             setFailed(true);
-          }
-        },
-      );
+          },
+        );
+    };
+
+    runRef.current = run;
+    run();
     return () => {
       cancelled = true;
+      runRef.current = () => {};
     };
-  }, [incidentId, tick]);
+  }, [incidentId]);
 
   const refresh = useCallback(() => {
-    setTick((n) => n + 1);
+    runRef.current();
   }, []);
 
-  return { events, loading, failed, refresh };
+  const hasCurrentSnapshot =
+    Boolean(incidentId) && snapshot !== null && snapshot.incidentId === incidentId;
+
+  return {
+    events: hasCurrentSnapshot ? snapshot.events : [],
+    loading,
+    failed,
+    stale: Boolean(failed && hasCurrentSnapshot),
+    lastReceivedAt: hasCurrentSnapshot ? snapshot.lastReceivedAt : "",
+    refresh,
+  };
 }
 
 /**

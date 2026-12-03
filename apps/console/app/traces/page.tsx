@@ -54,10 +54,12 @@ export default function TracesPage() {
   const stages = stageTimings(eventsState.events);
   const total = runSeconds(eventsState.events);
 
-  const firstFail = (runs.failed && runs.data === null) || eventsState.failed;
-  const retryAll = (): void => {
-    runs.refresh();
-    eventsState.refresh();
+  const firstFail =
+    (runs.failed && runs.data === null) ||
+    (eventsState.failed && !eventsState.stale);
+  const retryFailed = (): void => {
+    if (runs.failed || runs.data === null) runs.refresh();
+    if (eventsState.failed) eventsState.refresh();
   };
 
   return (
@@ -67,13 +69,21 @@ export default function TracesPage() {
       title="Traces"
       intro="Where a run spent its time, stage by stage, from its stored timeline. Each run's full span tree is in Jaeger."
     >
-      <Unreachable message={firstFail ? UNREACHABLE : ""} onRetry={retryAll} />
+      <Unreachable message={firstFail ? UNREACHABLE : ""} onRetry={retryFailed} />
       {runs.stale && runs.data !== null && (
         <RetainedNotice
           ageIso={runs.lastReceivedAt}
           scope={`newest 100 stored runs across all apps (${runs.data.length} loaded)`}
           detail="Latest `/v1/incidents` refresh failed."
           onRetry={runs.refresh}
+        />
+      )}
+      {eventsState.stale && id && (
+        <RetainedNotice
+          ageIso={eventsState.lastReceivedAt}
+          scope={`stored stage timings for ${id} (${stages.length} stages)`}
+          detail="Latest `/v1/incidents/{id}/events` refresh failed."
+          onRetry={eventsState.refresh}
         />
       )}
       <div className="k-traces-grid">
@@ -139,15 +149,33 @@ export default function TracesPage() {
           hint="Each stage runs from its first line to its last, so a stage that logged one line shows 0s. The bars scale to the whole run."
           right={
             id ? (
-              <a href={traceUrl(id)} target="_blank" rel="noreferrer" className="k-sm">
-                Open in Jaeger
-              </a>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--k-space-3)" }}>
+                <button
+                  type="button"
+                  onClick={eventsState.refresh}
+                  disabled={eventsState.loading}
+                  className="k-xs"
+                  style={{
+                    minHeight: 32,
+                    padding: "0 10px",
+                    borderRadius: "var(--k-radius-sm)",
+                    border: "1px solid var(--k-border)",
+                    background: "var(--k-surface)",
+                    color: "var(--k-text)",
+                  }}
+                >
+                  {eventsState.loading ? "Refreshing…" : "Refresh stages"}
+                </button>
+                <a href={traceUrl(id)} target="_blank" rel="noreferrer" className="k-sm">
+                  Open in Jaeger
+                </a>
+              </div>
             ) : undefined
           }
         >
-          {eventsState.loading ? (
+          {eventsState.loading && stages.length === 0 ? (
             <Empty>Loading stored events for {id}…</Empty>
-          ) : eventsState.failed ? (
+          ) : eventsState.failed && !eventsState.stale ? (
             <Empty>Could not load stored events for {id} while the API is unreachable.</Empty>
           ) : stages.length === 0 ? (
             <Empty>

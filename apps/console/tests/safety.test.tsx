@@ -1029,6 +1029,175 @@ describe("approval panel", () => {
     expect(within(inspector).getByText(/^switch_llm_endpoint:/)).toBeInTheDocument();
   });
 
+  it("preserves uncertain/conflict/error outcomes across unmounts when arriving on B or after switching A -> B -> A, with working GET-only Check status", async () => {
+    const user = userEvent.setup();
+    const awaitingA: Incident = { ...fx.awaitingIncident, incident_id: "INC-110233" };
+    const awaitingB: Incident = {
+      ...fx.awaitingIncident,
+      incident_id: "INC-220400",
+      fault_class: "F01",
+      fault_name: "endpoint_outage",
+      planned_action: "switch_llm_endpoint",
+      action: {
+        ...fx.awaitingIncident.action!,
+        incident_id: "INC-220400",
+        action: "switch_llm_endpoint",
+      },
+    };
+    const summaryList: IncidentSummary[] = [
+      {
+        incident_id: "INC-110233",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: awaitingA.detected_at,
+        resolved_at: "",
+        fault_class: "F06",
+        fault_name: "retrieval_collapse",
+        service: "backend",
+        diagnosed_by: "llm_rca",
+        outcome: awaitingA.outcome,
+      },
+      {
+        incident_id: "INC-220400",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: "2026-10-16T12:04:00+00:00",
+        resolved_at: "",
+        fault_class: "F01",
+        fault_name: "endpoint_outage",
+        service: "backend",
+        diagnosed_by: "deterministic",
+        outcome: awaitingB.outcome,
+      },
+    ];
+
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/auto-check") {
+        return Promise.resolve({
+          data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents") return Promise.resolve({ data: summaryList, error: undefined });
+      if (path === "/v1/incidents/{incident_id}") {
+        const id = init?.params?.path?.incident_id;
+        if (id === "INC-110233") return Promise.resolve({ data: awaitingA, error: undefined });
+        if (id === "INC-220400") return Promise.resolve({ data: awaitingB, error: undefined });
+      }
+      if (path === "/v1/incidents/{incident_id}/events") {
+        return Promise.resolve({ data: [], error: undefined });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    // Timing 1: response for A fails while operator is on B -> B's draft & focus stay intact, and returning B -> A keeps warning + Check status
+    let rejectLateA: (err: Error) => void = () => {};
+    POST.mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectLateA = reject; }),
+    );
+
+    const { unmount } = render(<OperationsPage />);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText(/^rollback_config:/);
+
+    const planA = within(inspector).getByLabelText(/Proposed plan/);
+    makeScrollable(planA, true);
+    fireEvent.scroll(planA);
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector).getByRole("button", { name: "Confirm approval" }));
+
+    const stream = screen.getByRole("heading", { name: "Incidents" }).closest("section")!;
+    await user.click(within(stream).getByRole("button", { name: /INC-220400/ }));
+    await within(inspector).findByText(/^switch_llm_endpoint:/);
+    await user.click(within(inspector).getByRole("button", { name: "Reject" }));
+    const draftB = within(inspector).getByLabelText(/Why are you refusing/);
+    await user.type(draftB, "keep B draft");
+    expect(draftB).toHaveFocus();
+
+    // Network reset arrives while viewing B; reconciliation GET sees A still awaiting
+    await act(async () => {
+      rejectLateA(new TypeError("network reset"));
+    });
+    const alertOnB = await within(inspector).findByRole("alert", {
+      name: /Decision update for INC-110233/,
+    });
+    expect(alertOnB).toHaveTextContent(/still awaiting approval/);
+    expect(within(alertOnB).getByRole("button", { name: "Check status for INC-110233" })).toBeInTheDocument();
+    expect(draftB).toHaveValue("keep B draft");
+    expect(draftB).toHaveFocus();
+
+    // Return B -> A: A's ApprovalPanel remounts AND A's saved warning + working read-only Check status stays visible
+    await user.click(within(stream).getByRole("button", { name: /INC-110233/ }));
+    await within(inspector).findByText(/^rollback_config:/);
+    const alertOnReturn = within(inspector).getByRole("alert", {
+      name: /Decision update for INC-110233/,
+    });
+    const checkBtn = within(alertOnReturn).getByRole("button", {
+      name: "Check status for INC-110233",
+    });
+    const postCallsBeforeCheck = POST.mock.calls.length;
+    await user.click(checkBtn);
+    await waitFor(() =>
+      expect(within(inspector).getByRole("alert", { name: /Decision update for INC-110233/ })).toHaveTextContent(
+        /Read-only check confirms INC-110233 is still awaiting approval/,
+      ),
+    );
+    expect(POST).toHaveBeenCalledTimes(postCallsBeforeCheck);
+    unmount();
+
+    // Timing 2: A -> B -> A before POST settles with HTTP error -> warning + GET-only Check status appears back on A
+    POST.mockReset();
+    let resolveReturnedA: (v: unknown) => void = () => {};
+    POST.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveReturnedA = resolve; }),
+    );
+    render(<OperationsPage />);
+    const inspector2 = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector2).findByText(/^rollback_config:/);
+
+    const planA2 = within(inspector2).getByLabelText(/Proposed plan/);
+    makeScrollable(planA2, true);
+    fireEvent.scroll(planA2);
+    await waitFor(() =>
+      expect(within(inspector2).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector2).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector2).getByRole("button", { name: "Confirm approval" }));
+
+    const stream2 = screen.getByRole("heading", { name: "Incidents" }).closest("section")!;
+    await user.click(within(stream2).getByRole("button", { name: /INC-220400/ }));
+    await within(inspector2).findByText(/^switch_llm_endpoint:/);
+    await user.click(within(stream2).getByRole("button", { name: /INC-110233/ }));
+    await within(inspector2).findByText(/^rollback_config:/);
+
+    await act(async () => {
+      resolveReturnedA({
+        data: undefined,
+        error: { detail: "gate check temporarily blocked" },
+        response: new Response(null, { status: 500 }),
+      });
+    });
+
+    const returnedAlert = await within(inspector2).findByRole("alert", {
+      name: /Decision update for INC-110233/,
+    });
+    expect(returnedAlert).toHaveTextContent(/gate check temporarily blocked/);
+    const checkReturnedBtn = within(returnedAlert).getByRole("button", {
+      name: "Check status for INC-110233",
+    });
+    await user.click(checkReturnedBtn);
+    expect(POST).toHaveBeenCalledTimes(1);
+    expect(
+      await within(inspector2).findByText(/Read-only check confirms INC-110233 is still awaiting approval/),
+    ).toBeInTheDocument();
+  });
+
   it("reconciles lost responses with a read-only GET without replaying POST, and distinguishes 409 causes", async () => {
     const user = userEvent.setup();
     const onDecided = vi.fn();

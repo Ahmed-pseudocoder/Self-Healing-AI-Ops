@@ -4,7 +4,7 @@
  * disconnected dashboard stream, keyboard dialog control, and scrollable tables.
  */
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,6 +27,7 @@ import TracesPage from "@/app/traces/page";
 import { Timeline } from "@/components/incident/Timeline";
 import { ModeSwitch } from "@/components/safety/ModeSwitch";
 import { SystemHealth } from "@/components/safety/SystemHealth";
+import { usePolled } from "@/lib/live";
 
 import * as fx from "./fixtures";
 
@@ -233,5 +234,168 @@ describe("phase 5 data states, retained readings, and in-place recovery", () => 
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(autonomousBtn).toHaveFocus();
+  });
+
+  it("preserves stored stage timings across failed same-incident retries, recovers on retry, and clears on incident switch", async () => {
+    const user = userEvent.setup();
+    const runA = { ...fx.summaries[0]!, incident_id: "INC-TRACE-A" };
+    const runB = { ...fx.summaries[0]!, incident_id: "INC-TRACE-B", status: "ESCALATED" };
+    const eventsA = [
+      { seq: 1, at: "2026-11-13T05:44:00.000+00:00", incident_id: "INC-TRACE-A", stage: "detect", status: "started", message: "m" },
+      { seq: 2, at: "2026-11-13T05:44:05.000+00:00", incident_id: "INC-TRACE-A", stage: "detect", status: "ok", message: "m" },
+      { seq: 3, at: "2026-11-13T05:44:06.000+00:00", incident_id: "INC-TRACE-A", stage: "repair", status: "started", message: "m" },
+      { seq: 4, at: "2026-11-13T05:44:16.000+00:00", incident_id: "INC-TRACE-A", stage: "repair", status: "ok", message: "m" },
+    ];
+    const eventsARecovered = [
+      ...eventsA,
+      { seq: 5, at: "2026-11-13T05:44:17.000+00:00", incident_id: "INC-TRACE-A", stage: "verify", status: "ok", message: "m" },
+    ];
+
+    let failRuns = false;
+    let eventsCalls = 0;
+    let eventsMode: "initial" | "fail" | "recovered" = "initial";
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/incidents") {
+        if (failRuns) return Promise.reject(new TypeError("Failed to fetch"));
+        return Promise.resolve({ data: [runA, runB], error: undefined });
+      }
+      if (path === "/v1/incidents/{incident_id}/events") {
+        eventsCalls += 1;
+        const id = init?.params?.path?.incident_id;
+        if (id === "INC-TRACE-B") return Promise.resolve({ data: [], error: undefined });
+        if (eventsMode === "fail") return Promise.reject(new TypeError("Failed to fetch"));
+        return Promise.resolve({
+          data: eventsMode === "recovered" ? eventsARecovered : eventsA,
+          error: undefined,
+        });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<TracesPage />);
+    expect(await screen.findByText("repair")).toBeInTheDocument();
+
+    // Runs poll fails while events remain healthy -> retrying runs alone does not re-fetch or wipe stored timings
+    failRuns = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_100);
+    });
+    const retainedRuns = await screen.findByText(/Retained reading · captured/);
+    expect(retainedRuns.closest('[role="alert"]')).toHaveTextContent(/Scope: newest 100 stored runs/);
+    const eventCallsBeforeRunsRetry = eventsCalls;
+    failRuns = false;
+    await user.click(
+      within(retainedRuns.closest('[role="alert"]') as HTMLElement).getByRole("button", {
+        name: "Retry now",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/Scope: newest 100 stored runs/)).not.toBeInTheDocument(),
+    );
+    expect(eventsCalls).toBe(eventCallsBeforeRunsRetry);
+    expect(screen.getByText("repair")).toBeInTheDocument();
+
+    // Same-incident event retry fails -> marks stage timings retained while table stays readable
+    eventsMode = "fail";
+    await user.click(screen.getByRole("button", { name: "Refresh stages" }));
+    expect(screen.getByText("repair")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Scope: stored stage timings for INC-TRACE-A/),
+    ).toBeInTheDocument();
+
+    // Recover events on same incident without reload
+    eventsMode = "recovered";
+    await user.click(
+      within(
+        screen.getByText(/Scope: stored stage timings for INC-TRACE-A/).closest('[role="alert"]') as HTMLElement,
+      ).getByRole("button", { name: "Retry now" }),
+    );
+    expect(await screen.findByText("verify")).toBeInTheDocument();
+    expect(screen.queryByText(/Scope: stored stage timings for INC-TRACE-A/)).not.toBeInTheDocument();
+
+    // Switch to INC-TRACE-B -> old timings for INC-TRACE-A clear immediately
+    await user.click(screen.getByRole("button", { name: /INC-TRACE-B/ }));
+    await waitFor(() => {
+      expect(screen.queryByText("repair")).not.toBeInTheDocument();
+    });
+    vi.useRealTimers();
+  });
+
+  it("prevents overlapping older usePolled completions from overwriting newer results in both orderings", async () => {
+    type Deferred = {
+      resolve: (v: { data?: string[]; error?: unknown }) => void;
+      reject: (err: Error) => void;
+    };
+    const pending: Deferred[] = [];
+    const fetcher = vi.fn(
+      () =>
+        new Promise<{ data?: string[]; error?: unknown }>((resolve, reject) => {
+          pending.push({ resolve, reject });
+        }),
+    );
+
+    const { result, unmount } = renderHook(() => usePolled(fetcher, 60_000));
+    expect(result.current.loading).toBe(true);
+    expect(pending).toHaveLength(1);
+
+    // Ordering 1: start req #1 (slow), trigger refresh -> req #2 (fast succeeds), then late req #1 fails
+    act(() => {
+      result.current.refresh();
+    });
+    expect(pending).toHaveLength(2);
+
+    await act(async () => {
+      pending[1]!.resolve({ data: ["fresh-v2"], error: undefined });
+    });
+    expect(result.current.data).toEqual(["fresh-v2"]);
+    expect(result.current.failed).toBe(false);
+    expect(result.current.loading).toBe(false);
+    const t2 = result.current.lastReceivedAt;
+    expect(t2).not.toBe("");
+
+    await act(async () => {
+      pending[0]!.reject(new TypeError("stale req 1 network error"));
+    });
+    expect(result.current.data).toEqual(["fresh-v2"]);
+    expect(result.current.failed).toBe(false);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.lastReceivedAt).toBe(t2);
+
+    // Ordering 2: start req #3 (slow old success), trigger refresh -> req #4 (fast fails), then late req #3 resolves
+    act(() => {
+      result.current.refresh();
+    });
+    act(() => {
+      result.current.refresh();
+    });
+    expect(pending).toHaveLength(4);
+
+    await act(async () => {
+      pending[3]!.reject(new TypeError("newer req 4 failed"));
+    });
+    expect(result.current.failed).toBe(true);
+    expect(result.current.stale).toBe(true);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.data).toEqual(["fresh-v2"]);
+    expect(result.current.lastReceivedAt).toBe(t2);
+
+    await act(async () => {
+      pending[2]!.resolve({ data: ["stale-v3-must-ignore"], error: undefined });
+    });
+    expect(result.current.data).toEqual(["fresh-v2"]);
+    expect(result.current.failed).toBe(true);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.lastReceivedAt).toBe(t2);
+
+    // Unmount discards any subsequent settlement cleanly
+    act(() => {
+      result.current.refresh();
+    });
+    unmount();
+    await act(async () => {
+      pending[4]!.resolve({ data: ["after-unmount"], error: undefined });
+    });
   });
 });
