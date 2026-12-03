@@ -263,6 +263,51 @@ button:disabled {
   scrollbar-color: var(--k-border-strong) transparent;
 }
 
+.k-scroll-x {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: thin;
+  scrollbar-color: var(--k-border-strong) transparent;
+}
+
+/* Secondary page frame padding: roomy on desktop, compact next to the 64px
+   rail on mobile so tables and cards do not lose width to outer margins. */
+.k-page-main {
+  flex: 1;
+  min-width: 0;
+  padding: var(--k-space-5) var(--k-space-6);
+}
+
+@media (max-width: 767px) {
+  .k-page-main {
+    padding: var(--k-space-4) var(--k-space-3);
+  }
+}
+
+.k-traces-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: var(--k-space-5);
+  align-items: start;
+  max-width: 1200px;
+}
+
+.k-traces-runs {
+  max-height: calc(100vh - 260px);
+}
+
+@media (max-width: 1023px) {
+  .k-traces-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--k-space-4);
+  }
+  .k-traces-runs {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
 /* The three zones (§6), sized so the whole layout fits 1280x720 — the
    projector constraint UX-06, and the real target device.
 

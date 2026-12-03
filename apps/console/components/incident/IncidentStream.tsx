@@ -16,6 +16,7 @@ import Link from "next/link";
 
 import { LoopRing, ringStage } from "./LoopRing";
 import { ICOSAHEDRON } from "../ascii/icosahedron";
+import { formatSnapshotAge } from "../ui/Page";
 import { StatePill } from "../ui/pills";
 import type { IncidentSummary, LoopEvent } from "@/lib/api";
 import { BAR_CELLS, bar, seconds } from "@/lib/ascii";
@@ -89,7 +90,7 @@ function IncidentRow({
         aria-current={selected ? "true" : undefined}
         style={{
           display: "grid",
-          gridTemplateColumns: "20px minmax(0, 1fr) auto auto auto",
+          gridTemplateColumns: "20px minmax(0, 1fr)",
           gap: "var(--k-space-3)",
           alignItems: "center",
           width: "100%",
@@ -110,27 +111,47 @@ function IncidentRow({
           inFlight={inFlight}
           size={20}
         />
-        <span style={{ minWidth: 0 }}>
-          <span style={{ display: "block", fontWeight: 500 }}>
-            {incident.fault_class
-              ? `${incident.fault_class} ${faultName(incident.fault_class, incident.fault_name)}`
-              : "No fault class"}
+        <span
+          style={{
+            minWidth: 0,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "var(--k-space-2) var(--k-space-3)",
+          }}
+        >
+          <span style={{ flex: "1 1 180px", minWidth: 0 }}>
+            <span style={{ display: "block", fontWeight: 500, overflowWrap: "anywhere" }}>
+              {incident.fault_class
+                ? `${incident.fault_class} ${faultName(incident.fault_class, incident.fault_name)}`
+                : "No fault class"}
+            </span>
+            <span
+              className="k-mono-sm k-faint"
+              style={{ display: "block", overflowWrap: "anywhere" }}
+            >
+              {appName} · {incident.incident_id}
+              {incident.service ? ` · ${incident.service}` : ""}
+              {incident.diagnosed_by ? ` · ${incident.diagnosed_by}` : ""}
+            </span>
           </span>
           <span
-            className="k-mono-sm k-faint"
-            style={{ display: "block", overflowWrap: "anywhere" }}
+            style={{
+              display: "inline-flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "var(--k-space-2)",
+            }}
           >
-            {appName} · {incident.incident_id}
-            {incident.service ? ` · ${incident.service}` : ""}
-            {incident.diagnosed_by ? ` · ${incident.diagnosed_by}` : ""}
+            <StatePill status={incident.status} />
+            <span className="k-xs k-muted" style={{ whiteSpace: "nowrap" }}>
+              {selected ? "Inspecting" : "Inspect"}
+            </span>
+            <span className="k-mono-sm k-faint" style={{ whiteSpace: "nowrap" }}>
+              {duration(incident.detected_at, incident.resolved_at)}
+            </span>
           </span>
-        </span>
-        <StatePill status={incident.status} />
-        <span className="k-xs k-muted" style={{ whiteSpace: "nowrap" }}>
-          {selected ? "Inspecting" : "Inspect"}
-        </span>
-        <span className="k-mono-sm k-faint" style={{ whiteSpace: "nowrap" }}>
-          {duration(incident.detected_at, incident.resolved_at)}
         </span>
       </button>
     </li>
@@ -143,6 +164,10 @@ export function IncidentStream({
   onSelect,
   events,
   loading = false,
+  loaded = true,
+  error = "",
+  lastReceivedAt = "",
+  onRetry,
   maxVisible = 8,
   appFilter = ALL_APPS,
   loadedTotal,
@@ -155,6 +180,11 @@ export function IncidentStream({
   /** True until the first list arrives. An empty list before then is not
    *  "no incidents", and drawing that empty state flashed on every load. */
   loading?: boolean;
+  /** False until at least one list response succeeds. */
+  loaded?: boolean;
+  error?: string;
+  lastReceivedAt?: string;
+  onRetry?: () => void;
   /** Maximum rows rendered on the dashboard AFTER filtering & active priority. */
   maxVisible?: number;
   appFilter?: string;
@@ -172,10 +202,12 @@ export function IncidentStream({
   ).length;
   const appLabel = projectLabelFor(appFilter);
   const filteredEmpty =
-    incidents.length === 0 && appFilter !== ALL_APPS;
+    loaded && incidents.length === 0 && appFilter !== ALL_APPS;
+  const firstLoadFailed = !loaded && Boolean(error);
+  const stale = loaded && Boolean(error);
 
   return (
-    <section aria-labelledby="stream-heading" aria-busy={loading}>
+    <section aria-labelledby="stream-heading" aria-busy={loading && !error}>
       <div
         style={{
           display: "flex",
@@ -187,7 +219,7 @@ export function IncidentStream({
         }}
       >
         <h2 id="stream-heading">Incidents</h2>
-        {!loading && loadedTotal !== undefined && loadedTotal > 0 && (
+        {loaded && loadedTotal !== undefined && loadedTotal > 0 && (
           <p className="k-xs k-faint" style={{ margin: 0 }}>
             Showing {shownCount} of {incidents.length} in {appLabel}
             {loadedTotal > incidents.length
@@ -199,7 +231,82 @@ export function IncidentStream({
         )}
       </div>
 
-      {loading ? (
+      {stale && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "var(--k-space-2)",
+            marginBottom: "var(--k-space-3)",
+            padding: "var(--k-space-2) var(--k-space-3)",
+            borderRadius: "var(--k-radius-sm)",
+            border: "1px solid var(--k-risk-med)",
+            background: "var(--k-risk-med-bg)",
+          }}
+        >
+          <p className="k-xs" style={{ margin: 0, color: "var(--k-risk-med)" }}>
+            Retained incident list · captured {formatSnapshotAge(lastReceivedAt)} · Scope: {appLabel} ({incidents.length} loaded). {error}
+          </p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="k-xs"
+              style={{
+                minHeight: 32,
+                padding: "0 10px",
+                borderRadius: "var(--k-radius-sm)",
+                border: "1px solid var(--k-risk-med)",
+                background: "var(--k-surface)",
+                color: "var(--k-text)",
+              }}
+            >
+              Retry now
+            </button>
+          )}
+        </div>
+      )}
+
+      {firstLoadFailed ? (
+        <div
+          role="alert"
+          style={{
+            padding: "var(--k-space-3)",
+            borderRadius: "var(--k-radius-sm)",
+            border: "1px solid var(--k-risk-high)",
+            background: "var(--k-risk-high-bg)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "var(--k-space-2)",
+          }}
+        >
+          <p className="k-sm" style={{ margin: 0, color: "var(--k-risk-high)" }}>
+            {error} Retrying automatically.
+          </p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="k-sm"
+              style={{
+                minHeight: 36,
+                padding: "0 var(--k-space-3)",
+                borderRadius: "var(--k-radius-sm)",
+                border: "1px solid var(--k-risk-high)",
+                background: "var(--k-surface)",
+                color: "var(--k-text)",
+              }}
+            >
+              Retry now
+            </button>
+          )}
+        </div>
+      ) : loading ? (
         // §8 Loading: a skeleton block the height of one row, never a spinner.
         <div
           data-testid="incidents-skeleton"
@@ -308,7 +415,7 @@ export function IncidentStream({
         </div>
       )}
 
-      {!loading && (
+      {loaded && (
         <nav
           aria-label="Past activity destinations"
           style={{
@@ -349,93 +456,100 @@ export function HistoryTable({
     ...incidents.map((i) => seconds(i.detected_at, i.resolved_at) ?? 0),
   );
   return (
-    <section aria-labelledby="history-heading" style={{ marginTop: "var(--k-space-5)" }}>
+    <section aria-labelledby="history-heading" style={{ marginTop: "var(--k-space-5)", minWidth: 0 }}>
       <h2 id="history-heading" style={{ marginBottom: "var(--k-space-3)" }}>
         {title}
       </h2>
-      <table
-        className="k-sm"
-        style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}
-      >
-        <caption className="k-sr-only">
-          Stored incidents, newest first.
-        </caption>
-        <thead>
-          <tr className="k-xs k-faint">
-            <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-              Incident
-            </th>
-            <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-              Fault
-            </th>
-            <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-              Service
-            </th>
-            <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-              Detected
-            </th>
-            <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-              Duration
-            </th>
-            <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-              Status
-            </th>
-            <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
-              Outcome
-            </th>
-          </tr>
-        </thead>
-        <tbody className="k-mono-sm">
-          {incidents.map((incident) => {
-            const s = seconds(incident.detected_at, incident.resolved_at);
-            return (
-              <tr
-                key={incident.incident_id}
-                style={{ borderTop: "1px solid var(--k-border-subtle)" }}
-              >
-                <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
-                  {linkIds ? (
-                    <Link href={`/?incident=${encodeURIComponent(incident.incident_id)}`}>
-                      {incident.incident_id}
-                    </Link>
-                  ) : (
-                    incident.incident_id
-                  )}
-                </td>
-                <td style={{ padding: "6px 8px" }}>{incident.fault_class ?? "—"}</td>
-                <td style={{ padding: "6px 8px" }}>{incident.service ?? "—"}</td>
-                <td style={{ padding: "6px 8px" }}>
-                  {incident.detected_at.slice(11, 19) || "—"}
-                </td>
-                <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
-                  {/* "—", not "open": `resolved_at` is set only on RESOLVED
-                      (loop.py), so an empty one also means NO_FAULT, APPROVED
-                      or ESCALATED, all finished. The status pill says which. */}
-                  {s === null ? (
-                    "—"
-                  ) : (
-                    <>
-                      <span aria-hidden="true" className="k-muted">
-                        {bar(s, longest)}
-                      </span>{" "}
-                      {duration(incident.detected_at, incident.resolved_at)}
-                    </>
-                  )}
-                </td>
-                <td style={{ padding: "6px 8px" }}>
-                  <StatePill status={incident.status} />
-                </td>
-                <td
-                  className="k-sm k-muted"
-                  style={{ padding: "6px 8px", fontFamily: "var(--k-font-sans)" }}
+      <div className="k-scroll-x" style={{ border: "1px solid var(--k-border)", borderRadius: "var(--k-radius-sm)" }}>
+        <table
+          className="k-sm"
+          style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}
+        >
+          <caption className="k-sr-only">
+            Stored incidents, newest first.
+          </caption>
+          <thead>
+            <tr className="k-xs k-faint">
+              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
+                Incident
+              </th>
+              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
+                Fault
+              </th>
+              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
+                Service
+              </th>
+              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
+                Detected
+              </th>
+              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
+                Duration
+              </th>
+              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
+                Status
+              </th>
+              <th scope="col" style={{ padding: "6px 8px", fontWeight: 500 }}>
+                Outcome
+              </th>
+            </tr>
+          </thead>
+          <tbody className="k-mono-sm">
+            {incidents.map((incident) => {
+              const s = seconds(incident.detected_at, incident.resolved_at);
+              return (
+                <tr
+                  key={incident.incident_id}
+                  style={{ borderTop: "1px solid var(--k-border-subtle)" }}
                 >
-                  {incident.outcome || "—"}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
+                    {linkIds ? (
+                      <Link href={`/?incident=${encodeURIComponent(incident.incident_id)}`}>
+                        {incident.incident_id}
+                      </Link>
+                    ) : (
+                      incident.incident_id
+                    )}
+                  </td>
+                  <td style={{ padding: "6px 8px" }}>{incident.fault_class ?? "—"}</td>
+                  <td style={{ padding: "6px 8px" }}>{incident.service ?? "—"}</td>
+                  <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
+                    {incident.detected_at.slice(11, 19) || "—"}
+                  </td>
+                  <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
+                    {/* "—", not "open": `resolved_at` is set only on RESOLVED
+                        (loop.py), so an empty one also means NO_FAULT, APPROVED
+                        or ESCALATED, all finished. The status pill says which. */}
+                    {s === null ? (
+                      "—"
+                    ) : (
+                      <>
+                        <span aria-hidden="true" className="k-muted">
+                          {bar(s, longest)}
+                        </span>{" "}
+                        {duration(incident.detected_at, incident.resolved_at)}
+                      </>
+                    )}
+                  </td>
+                  <td style={{ padding: "6px 8px" }}>
+                    <StatePill status={incident.status} />
+                  </td>
+                  <td
+                    className="k-sm k-muted"
+                    style={{
+                      padding: "6px 8px",
+                      fontFamily: "var(--k-font-sans)",
+                      minWidth: 200,
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    {incident.outcome || "—"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
       {longest > 0 && (
         <p className="k-xs k-faint" style={{ margin: "var(--k-space-2) 0 0" }}>
           Duration bars scale to the longest finished incident here ({longest}s).

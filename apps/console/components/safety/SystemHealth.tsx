@@ -13,6 +13,7 @@
  */
 
 import { Icon, type IconName } from "../ui/Icon";
+import { formatSnapshotAge } from "../ui/Page";
 import { OkText, StatePill } from "../ui/pills";
 import type { FleetMetrics, Incident, System } from "@/lib/api";
 import { deriveTargetHealth, type HealthSeverity } from "@/lib/dashboard";
@@ -167,6 +168,7 @@ export function SystemHealth({
   stale = false,
   lastReceivedAt = "",
   viewedAppLabel,
+  onRetry,
 }: {
   system: System | null;
   error: string;
@@ -175,10 +177,11 @@ export function SystemHealth({
   stale?: boolean;
   lastReceivedAt?: string;
   viewedAppLabel?: string;
+  onRetry?: () => void;
 }) {
   if (!system && error) {
     return (
-      <section aria-labelledby="health-heading" className="k-card">
+      <section aria-labelledby="health-heading" className="k-card" style={{ minWidth: 0 }}>
         <h2 id="health-heading">System</h2>
         <p className="k-xs k-faint" style={{ margin: "4px 0 0" }}>
           Telemetry unavailable
@@ -186,10 +189,28 @@ export function SystemHealth({
         <p
           role="alert"
           className="k-sm"
-          style={{ margin: "8px 0 0", color: "var(--k-risk-high)" }}
+          style={{ margin: "8px 0 0", color: "var(--k-risk-high)", overflowWrap: "anywhere" }}
         >
           {error}
         </p>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="k-sm"
+            style={{
+              marginTop: "var(--k-space-3)",
+              minHeight: 40,
+              padding: "0 var(--k-space-3)",
+              borderRadius: "var(--k-radius-md)",
+              border: "1px solid var(--k-border-strong)",
+              background: "var(--k-surface-raised)",
+              color: "var(--k-text)",
+            }}
+          >
+            Retry connection
+          </button>
+        )}
       </section>
     );
   }
@@ -258,7 +279,7 @@ export function SystemHealth({
           </span>
         </div>
 
-        <p className="k-xs k-muted" style={{ margin: 0 }}>
+        <p className="k-xs k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
           {summary.reason}
           {lastReceivedAt ? ` · Last received: ${formatReceivedTime(lastReceivedAt)}` : ""}
         </p>
@@ -294,21 +315,48 @@ export function SystemHealth({
         )}
 
         {isStale && (
-          <p
+          <div
             role="alert"
             className="k-xs"
             style={{
-              margin: 0,
               padding: "6px 8px",
               borderRadius: "var(--k-radius-sm)",
               border: "1px solid var(--k-risk-med)",
               background: "var(--k-risk-med-bg)",
               color: "var(--k-risk-med)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
             }}
           >
-            Telemetry stale: {error || "could not refresh `/v1/system`."}
-            {lastReceivedAt ? ` Last received: ${formatReceivedTime(lastReceivedAt)}.` : ""}
-          </p>
+            <p style={{ margin: 0, overflowWrap: "anywhere" }}>
+              Telemetry stale: {error || "could not refresh `/v1/system`."}
+              {lastReceivedAt
+                ? ` Retained reading captured ${formatSnapshotAge(lastReceivedAt)} · Last received: ${formatReceivedTime(lastReceivedAt)}.`
+                : ""}{" "}
+              Scope: configured target {system.project} ({system.dependencies.length} probes).
+            </p>
+            {onRetry && (
+              <div>
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="k-xs"
+                  style={{
+                    minHeight: 32,
+                    padding: "0 10px",
+                    borderRadius: "var(--k-radius-sm)",
+                    border: "1px solid var(--k-risk-med)",
+                    background: "var(--k-surface)",
+                    color: "var(--k-text)",
+                    fontWeight: 500,
+                  }}
+                >
+                  Retry connection
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         <dl
@@ -316,7 +364,7 @@ export function SystemHealth({
           style={{
             margin: "2px 0 0",
             display: "grid",
-            gridTemplateColumns: "auto 1fr",
+            gridTemplateColumns: "auto minmax(0, 1fr)",
             gap: "2px var(--k-space-2)",
           }}
         >

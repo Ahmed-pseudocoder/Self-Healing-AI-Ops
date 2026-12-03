@@ -55,11 +55,13 @@ describe("history page", () => {
     expect(GET).toHaveBeenCalledWith("/v1/incidents", { params: { query: { limit: 1000 } } });
   });
 
-  it("says so when the control plane cannot be reached", async () => {
+  it("says so when the control plane cannot be reached and offers retry", async () => {
     GET.mockRejectedValue(new TypeError("Failed to fetch"));
     render(<HistoryPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Cannot reach/);
-    expect(screen.getByTestId("history-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("history-skeleton")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry now" })).toBeInTheDocument();
+    expect(screen.getByText(/searched newest 1000 records/)).toBeInTheDocument();
   });
 });
 

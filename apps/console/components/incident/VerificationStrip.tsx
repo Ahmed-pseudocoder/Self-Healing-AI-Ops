@@ -112,7 +112,7 @@ export function VerificationStrip({
                 className="k-sm"
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "16px auto 1fr auto",
+                  gridTemplateColumns: "16px auto minmax(0, 1fr) auto",
                   gap: "var(--k-space-2)",
                   alignItems: "center",
                   padding: "3px 0",
@@ -126,8 +126,8 @@ export function VerificationStrip({
                 >
                   <Icon name={c.passed ? "check" : "cross"} />
                 </span>
-                <span className="k-mono-sm">{c.case_id}</span>
-                <span className="k-faint k-mono-sm">
+                <span className="k-mono-sm" style={{ overflowWrap: "anywhere" }}>{c.case_id}</span>
+                <span className="k-faint k-mono-sm" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   keyword {c.keyword_present ? "yes" : "no"} · answered{" "}
                   {c.non_refusal ? "yes" : "no"} · grounded{" "}
                   {c.sources_block ? "yes" : "no"}
@@ -163,7 +163,7 @@ export function VerificationStrip({
             style={{
               margin: 0,
               display: "grid",
-              gridTemplateColumns: "auto 1fr",
+              gridTemplateColumns: "auto minmax(0, 1fr)",
               gap: "4px var(--k-space-3)",
             }}
           >

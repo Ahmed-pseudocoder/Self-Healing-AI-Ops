@@ -160,11 +160,19 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
   return { events, connected };
 }
 
+export type PolledState<T> = {
+  data: T | null;
+  loading: boolean;
+  failed: boolean;
+  stale: boolean;
+  lastReceivedAt: string;
+  refresh: () => void;
+};
+
 /**
  * Load now and again every `everyMs`, for the read-only pages (History, Logs,
- * Metrics, Traces). They have no live feed to say "something changed", so a
- * slow re-read is the readout, as the 5s health probe already is. `failed`
- * goes true when the API does not answer and the last good data stays shown.
+ * Metrics, Traces) and AutoCheckSwitch. Distinguishes initial loading, empty
+ * results, first-request failure, and retained readings after refresh failure.
  *
  * `fetcher` must be stable (module level or useCallback), or every render
  * restarts the timer.
@@ -172,29 +180,40 @@ export function useEvents(): { events: LoopEvent[]; connected: boolean } {
 export function usePolled<T>(
   fetcher: () => Promise<{ data?: T; error?: unknown }>,
   everyMs: number,
-): { data: T | null; failed: boolean } {
+): PolledState<T> {
   const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [lastReceivedAt, setLastReceivedAt] = useState("");
+  const runRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     const run = (): void => {
       // Two handlers: `api.GET` REJECTS when the server is down (see
       // useLoadUntilReady below for the bug that taught this).
       fetcher().then(
         (r) => {
           if (cancelled) return;
+          setLoading(false);
           if (r.data !== undefined) {
             setData(r.data);
             setFailed(false);
+            setLastReceivedAt(new Date().toISOString());
           } else {
             setFailed(true);
           }
         },
         () => {
-          if (!cancelled) setFailed(true);
+          if (!cancelled) {
+            setLoading(false);
+            setFailed(true);
+          }
         },
       );
     };
+    runRef.current = run;
     run();
     const timer = setInterval(run, everyMs);
     return () => {
@@ -202,7 +221,76 @@ export function usePolled<T>(
       clearInterval(timer);
     };
   }, [fetcher, everyMs]);
-  return { data, failed };
+
+  const refresh = useCallback(() => {
+    runRef.current();
+  }, []);
+
+  return {
+    data,
+    loading,
+    failed,
+    stale: Boolean(failed && data !== null),
+    lastReceivedAt,
+    refresh,
+  };
+}
+
+/**
+ * One incident's stored timeline with loading/error distinction for `/traces`.
+ */
+export function useStoredEventsState(incidentId: string): {
+  events: LoopEvent[];
+  loading: boolean;
+  failed: boolean;
+  refresh: () => void;
+} {
+  const [events, setEvents] = useState<LoopEvent[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setEvents([]);
+    setFailed(false);
+    if (!incidentId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    api
+      .GET("/v1/incidents/{incident_id}/events", {
+        params: { path: { incident_id: incidentId } },
+      })
+      .then(
+        ({ data, error }) => {
+          if (cancelled) return;
+          setLoading(false);
+          if (error || !data) {
+            setFailed(true);
+            return;
+          }
+          setFailed(false);
+          setEvents(data);
+        },
+        () => {
+          if (!cancelled) {
+            setLoading(false);
+            setFailed(true);
+          }
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [incidentId, tick]);
+
+  const refresh = useCallback(() => {
+    setTick((n) => n + 1);
+  }, []);
+
+  return { events, loading, failed, refresh };
 }
 
 /**
@@ -214,27 +302,7 @@ export function usePolled<T>(
  * per selection: the live feed covers anything that happens after.
  */
 export function useStoredEvents(incidentId: string): LoopEvent[] {
-  const [events, setEvents] = useState<LoopEvent[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    setEvents([]);
-    if (!incidentId) return;
-    api
-      .GET("/v1/incidents/{incident_id}/events", {
-        params: { path: { incident_id: incidentId } },
-      })
-      .then(
-        ({ data }) => {
-          if (!cancelled && data) setEvents(data);
-        },
-        // An unreachable API leaves the live feed on screen; nothing to add.
-        () => undefined,
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [incidentId]);
-  return events;
+  return useStoredEventsState(incidentId).events;
 }
 
 /** Stored and live events for one view: each line once, in time order. A
@@ -301,12 +369,20 @@ export function useIncidents(selectedId: string): {
   /** False until the first list arrives: `[]` before then means "not yet
    *  known", not "none". Stays false while the API is unreachable. */
   loaded: boolean;
+  loading: boolean;
+  error: string;
+  stale: boolean;
+  lastReceivedAt: string;
   selected: Incident | null;
+  detailError: string;
   refresh: () => void;
 } {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [lastReceivedAt, setLastReceivedAt] = useState("");
   const [selected, setSelected] = useState<Incident | null>(null);
+  const [detailError, setDetailError] = useState("");
   const currentId = useRef(selectedId);
   currentId.current = selectedId;
   const loadSeq = useRef(0);
@@ -315,13 +391,20 @@ export function useIncidents(selectedId: string): {
     // try/catch, not just a falsy check: `refresh()` also calls this, and an
     // unhandled rejection there is how a transient blip became a permanently
     // empty incident list.
+    const unreachable = "Cannot reach the Kavach control plane to load incidents.";
     try {
-      const { data } = await api.GET("/v1/incidents");
-      if (!data) return false;
+      const { data, error: err } = await api.GET("/v1/incidents");
+      if (err || !data) {
+        setError(unreachable);
+        return false;
+      }
       setIncidents(data as Incident[]);
       setLoaded(true);
+      setError("");
+      setLastReceivedAt(new Date().toISOString());
       return true;
     } catch {
+      setError(unreachable);
       return false;
     }
   }, []);
@@ -330,18 +413,26 @@ export function useIncidents(selectedId: string): {
     const seq = ++loadSeq.current;
     if (!id) {
       setSelected(null);
+      setDetailError("");
       return;
     }
     try {
-      const { data } = await api.GET("/v1/incidents/{incident_id}", {
+      const { data, error: err } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: id } },
       });
-      if (data && currentId.current === id && loadSeq.current === seq) {
-        setSelected(data);
+      if (currentId.current !== id || loadSeq.current !== seq) return;
+      if (err || !data) {
+        setDetailError(`Could not load details for ${id}.`);
+        return;
       }
+      setDetailError("");
+      setSelected(data);
     } catch {
       // Keep whatever is on screen for the SAME incident. Switching IDs clears
       // stale selection immediately before fetching.
+      if (currentId.current === id && loadSeq.current === seq) {
+        setDetailError(`Cannot reach the Kavach control plane for ${id}.`);
+      }
     }
   }, []);
 
@@ -349,6 +440,7 @@ export function useIncidents(selectedId: string): {
 
   useEffect(() => {
     setSelected((prev) => (prev?.incident_id === selectedId ? prev : null));
+    setDetailError("");
     void loadOne(selectedId);
   }, [selectedId, loadOne]);
 
@@ -360,7 +452,12 @@ export function useIncidents(selectedId: string): {
   return {
     incidents,
     loaded,
+    loading: !loaded && !error,
+    error,
+    stale: Boolean(error && loaded),
+    lastReceivedAt,
     selected,
+    detailError,
     refresh,
   };
 }

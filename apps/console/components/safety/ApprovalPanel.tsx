@@ -601,7 +601,7 @@ export function ApprovalPanel({
             style={{
               margin: 0,
               display: "grid",
-              gridTemplateColumns: "auto 1fr",
+              gridTemplateColumns: "auto minmax(0, 1fr)",
               gap: "2px var(--k-space-3)",
             }}
           >
@@ -681,7 +681,7 @@ export function ApprovalPanel({
               resize: "vertical",
             }}
           />
-          <div style={{ display: "flex", gap: "var(--k-space-2)" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
             <button
               type="button"
               disabled={busy || reason.trim().length < 3}
@@ -720,7 +720,7 @@ export function ApprovalPanel({
           </div>
         </div>
       ) : (
-        <div style={{ display: "flex", gap: "var(--k-space-2)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
           <button
             ref={approveTriggerRef}
             type="button"

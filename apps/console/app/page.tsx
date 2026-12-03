@@ -76,7 +76,16 @@ export default function OperationsPage() {
   const { events, connected } = useEvents();
   const [appFilter, setAppFilter] = useState(ALL_APPS);
   const [selectedId, setSelectedId] = useState("");
-  const { incidents, loaded, selected, refresh } = useIncidents(selectedId);
+  const {
+    incidents,
+    loaded,
+    loading: incidentsLoading,
+    error: incidentsError,
+    lastReceivedAt: incidentsLastAt,
+    selected,
+    detailError,
+    refresh,
+  } = useIncidents(selectedId);
   const [openEvidence, setOpenEvidence] = useState("");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
@@ -388,6 +397,7 @@ export default function OperationsPage() {
             incidents={incidents}
             metrics={metrics}
             viewedAppLabel={projectLabelFor(appFilter)}
+            onRetry={refreshSystem}
           />
           {system && !system.mode_is_enforced && (
             <div
@@ -477,7 +487,7 @@ export default function OperationsPage() {
             {/* One line each, so the header stays one ring tall at 1280x720.
                 It wrapped to 156px, a fifth of the projector's height. The
                 pill sits on the meta line to give the title the width. */}
-            <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ flex: 1, minWidth: "min(180px, 100%)" }}>
               <h1 title={title} style={ONE_LINE}>
                 {inspected?.fault_class ? (
                   <>
@@ -522,6 +532,7 @@ export default function OperationsPage() {
                 value={appFilter}
                 onChange={(e) => changeAppFilter(e.target.value)}
                 style={{
+                  maxWidth: "100%",
                   minHeight: 40,
                   padding: "0 var(--k-space-3)",
                   borderRadius: "var(--k-radius-md)",
@@ -624,7 +635,11 @@ export default function OperationsPage() {
                 setSelectedId(id);
               }}
               events={events}
-              loading={!loaded}
+              loading={incidentsLoading}
+              loaded={loaded}
+              error={incidentsError}
+              lastReceivedAt={incidentsLastAt}
+              onRetry={refresh}
               maxVisible={STREAM_MAX}
               appFilter={appFilter}
               loadedTotal={incidents.length}
@@ -644,6 +659,40 @@ export default function OperationsPage() {
             minWidth: 0,
           }}
         >
+          {detailError && !inspected && selectedId && (
+            <div
+              role="alert"
+              className="k-card"
+              style={{
+                borderColor: "var(--k-risk-high)",
+                background: "var(--k-risk-high-bg)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "var(--k-space-2)",
+              }}
+            >
+              <p className="k-sm" style={{ margin: 0, color: "var(--k-risk-high)" }}>
+                {detailError}
+              </p>
+              <div>
+                <button
+                  type="button"
+                  onClick={refresh}
+                  className="k-xs"
+                  style={{
+                    minHeight: 34,
+                    padding: "0 10px",
+                    borderRadius: "var(--k-radius-sm)",
+                    border: "1px solid var(--k-risk-high)",
+                    background: "var(--k-surface)",
+                    color: "var(--k-text)",
+                  }}
+                >
+                  Retry now
+                </button>
+              </div>
+            </div>
+          )}
           {visibleNotices.map((notice) => (
             <DecisionFeedback
               key={notice.incidentId}
