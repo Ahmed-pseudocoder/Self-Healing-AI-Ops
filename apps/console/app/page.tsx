@@ -28,11 +28,12 @@ import { LoopRing } from "@/components/incident/LoopRing";
 import { Timeline } from "@/components/incident/Timeline";
 import { ApprovalPanel } from "@/components/safety/ApprovalPanel";
 import { AutoCheckSwitch } from "@/components/safety/AutoCheckSwitch";
+import { DecisionFeedback, type DecisionOutcome } from "@/components/safety/DecisionFeedback";
 import { ModeSwitch } from "@/components/safety/ModeSwitch";
 import { SystemHealth } from "@/components/safety/SystemHealth";
 import { Icon } from "@/components/ui/Icon";
 import { Rail } from "@/components/ui/Rail";
-import { StatePill } from "@/components/ui/pills";
+import { StatePill, sentence } from "@/components/ui/pills";
 import { VerificationStrip } from "@/components/incident/VerificationStrip";
 import { api } from "@/lib/api";
 import { faultName } from "@/lib/faults";
@@ -65,11 +66,22 @@ export default function OperationsPage() {
   const [openEvidence, setOpenEvidence] = useState("");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
+  const [decisionNotices, setDecisionNotices] = useState<DecisionOutcome[]>([]);
+  const [focusNoticeId, setFocusNoticeId] = useState("");
+  const [checkingNoticeId, setCheckingNoticeId] = useState("");
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
 
-  // The History page links here with ?incident=<id>. Read once, on arrival.
+  // The History page (and approved-run links) target /?incident=<id>.
+  // Keep URL arrival and browser history transitions aligned with selection.
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("incident");
-    if (wanted) setSelectedId(wanted);
+    const syncFromLocation = (): void => {
+      const wanted = new URLSearchParams(window.location.search).get("incident");
+      if (wanted) setSelectedId(wanted);
+    };
+    syncFromLocation();
+    window.addEventListener("popstate", syncFromLocation);
+    return () => window.removeEventListener("popstate", syncFromLocation);
   }, []);
 
   // Jump to a run when it STARTS, and otherwise to the newest incident, so the
@@ -170,6 +182,84 @@ export default function OperationsPage() {
     : "";
   const evidence = selected?.rca?.evidence ?? [];
   const cited = selected?.rca?.diagnosis?.evidence_ids ?? [];
+
+  const recordOutcome = (outcome: DecisionOutcome): void => {
+    const isTerminal =
+      outcome.kind === "approved" ||
+      outcome.kind === "rejected" ||
+      outcome.kind === "reconciled";
+    // Non-terminal outcomes render inline inside the active ApprovalPanel;
+    // elevate them to dashboard notices only when they arrive after the
+    // operator has switched away to another incident.
+    if (!isTerminal && outcome.incidentId === selectedIdRef.current) return;
+    if (isTerminal && outcome.incidentId === selectedIdRef.current) {
+      setFocusNoticeId(outcome.incidentId);
+    }
+    setDecisionNotices((prev) => [
+      outcome,
+      ...prev.filter((item) => item.incidentId !== outcome.incidentId),
+    ]);
+  };
+
+  const checkOutcomeStatus = async (incidentId: string): Promise<void> => {
+    if (checkingNoticeId) return;
+    setCheckingNoticeId(incidentId);
+    try {
+      const { data, error: err } = await api.GET("/v1/incidents/{incident_id}", {
+        params: { path: { incident_id: incidentId } },
+      });
+      if (!err && data) {
+        if (!data.awaiting_approval || data.status !== "AWAITING_APPROVAL") {
+          const match =
+            data.status === "APPROVED"
+              ? /fix runs as ([^\s;,.]+)/i.exec(data.outcome)
+              : null;
+          recordOutcome({
+            incidentId,
+            kind: "reconciled",
+            status: sentence(data.status),
+            detail:
+              data.outcome || data.escalation_reason || "No further detail recorded.",
+            runId: match?.[1],
+          });
+          refresh();
+          refreshSystem();
+          refreshSafety();
+        } else {
+          recordOutcome({
+            incidentId,
+            kind: "uncertain",
+            attempted: "approve",
+            detail: `Read-only check confirms ${incidentId} is still awaiting approval.`,
+            awaitingStill: true,
+          });
+        }
+        return;
+      }
+    } catch {
+      // Keep an unreachable status explicit without retrying any write.
+    } finally {
+      setCheckingNoticeId("");
+    }
+    recordOutcome({
+      incidentId,
+      kind: "uncertain",
+      attempted: "approve",
+      detail: `Cannot reach the Kavach control plane to confirm ${incidentId}'s status. Check again before retrying.`,
+      awaitingStill: null,
+    });
+  };
+
+  const visibleNotices = decisionNotices.filter(
+    (notice) =>
+      !(
+        selected?.awaiting_approval &&
+        notice.incidentId === selected.incident_id &&
+        (notice.kind === "uncertain" ||
+          notice.kind === "conflict" ||
+          notice.kind === "error")
+      ),
+  );
 
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
@@ -351,9 +441,30 @@ export default function OperationsPage() {
             minWidth: 0,
           }}
         >
+          {visibleNotices.map((notice) => (
+            <DecisionFeedback
+              key={notice.incidentId}
+              outcome={notice}
+              selectedIncidentId={selectedId}
+              checking={checkingNoticeId === notice.incidentId}
+              focusOnMount={focusNoticeId === notice.incidentId}
+              onOpenIncident={(runId) => {
+                setSelectedId(runId);
+                refresh();
+              }}
+              onCheckStatus={(id) => void checkOutcomeStatus(id)}
+              onDismiss={(id) =>
+                setDecisionNotices((prev) =>
+                  prev.filter((item) => item.incidentId !== id),
+                )
+              }
+            />
+          ))}
           {selected?.awaiting_approval && (
             <ApprovalPanel
+              key={selected.incident_id}
               incident={selected}
+              onOutcome={recordOutcome}
               onDecided={() => {
                 refresh();
                 refreshSystem();
@@ -374,6 +485,7 @@ export default function OperationsPage() {
           <ActionPlan
             action={selected?.action ?? null}
             plannedAction={selected?.planned_action ?? null}
+            unwind={selected?.unwind ?? null}
           />
           <VerificationStrip
             verification={selected?.verification ?? null}

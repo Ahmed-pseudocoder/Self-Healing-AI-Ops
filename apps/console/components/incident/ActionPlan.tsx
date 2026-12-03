@@ -11,9 +11,9 @@
  * one, and the console never implies a gate evaluated it.
  */
 
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { RiskBadge } from "../ui/pills";
-import type { Action } from "@/lib/api";
+import type { Action, Unwind } from "@/lib/api";
 
 const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <>
@@ -35,9 +35,11 @@ const settingsText = (settings: Action["requested_settings"]): string => {
 export function ActionPlan({
   action,
   plannedAction,
+  unwind = null,
 }: {
   action: Action | null;
   plannedAction: string | null;
+  unwind?: Unwind | null;
 }) {
   if (!action) {
     return (
@@ -51,6 +53,50 @@ export function ActionPlan({
       </div>
     );
   }
+
+  const executionSummary = ((): {
+    icon: IconName;
+    color: string;
+    label: string;
+  } => {
+    const execState = action.executed ? "Executed" : "Execution did not complete";
+    if (unwind?.clean) {
+      return {
+        icon: "check",
+        color: "var(--k-state-rolledback)",
+        label: action.executed
+          ? `Executed, then rolled back and verified (${unwind.restored}/${unwind.attempted})`
+          : `Execution did not complete; automatic rollback verified (${unwind.restored}/${unwind.attempted})`,
+      };
+    }
+    if (unwind) {
+      const kind = unwind.restored > 0 ? "incomplete" : "failed";
+      return {
+        icon: "cross",
+        color: "var(--k-risk-high)",
+        label: `${execState}; automatic unwind ${kind} (${unwind.restored}/${unwind.attempted} verified)`,
+      };
+    }
+    if (action.reverted) {
+      return {
+        icon: "shield-alert",
+        color: "var(--k-risk-med)",
+        label: `${execState}; inverse ran (rollback unverified)`,
+      };
+    }
+    if (action.executed) {
+      return {
+        icon: "check",
+        color: "var(--k-risk-low)",
+        label: "Executed, with the inverse recorded before the write",
+      };
+    }
+    return {
+      icon: "pending",
+      color: "var(--k-text-muted)",
+      label: "Prepared, not executed",
+    };
+  })();
 
   return (
     <div
@@ -106,14 +152,14 @@ export function ActionPlan({
           display: "flex",
           gap: 8,
           alignItems: "center",
-          color: action.executed ? "var(--k-risk-low)" : "var(--k-text-muted)",
+          color: executionSummary.color,
         }}
       >
-        <Icon name={action.executed ? "check" : "pending"} />
-        {action.executed
-          ? "Executed, with the inverse recorded before the write"
-          : "Prepared, not executed"}
-        {action.error ? ` · ${action.error}` : ""}
+        <Icon name={executionSummary.icon} />
+        <span>
+          {executionSummary.label}
+          {action.error ? ` · ${action.error}` : ""}
+        </span>
       </p>
     </div>
   );

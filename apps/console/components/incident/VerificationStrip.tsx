@@ -32,6 +32,9 @@ export function VerificationStrip({
 }) {
   const v = verification;
   const corpusUnchanged = incident?.corpus_unchanged ?? null;
+  const unwind = incident?.unwind ?? null;
+  const reverted = Boolean(incident?.action?.reverted);
+  const rollbackVisible = Boolean(unwind || reverted);
 
   return (
     <section
@@ -157,6 +160,101 @@ export function VerificationStrip({
             )}
           </dl>
         </>
+      )}
+
+      {rollbackVisible && (
+        <div
+          aria-labelledby="rollback-heading"
+          style={{
+            padding: "var(--k-space-3)",
+            borderRadius: "var(--k-radius-sm)",
+            background: "var(--k-surface-sunken)",
+            border: `1px solid ${
+              unwind?.clean
+                ? "var(--k-state-rolledback)"
+                : unwind
+                  ? "var(--k-risk-high)"
+                  : "var(--k-risk-med)"
+            }`,
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--k-space-2)",
+            minWidth: 0,
+          }}
+        >
+          <h4
+            id="rollback-heading"
+            className="k-xs"
+            style={{
+              margin: 0,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontWeight: 600,
+              color: unwind?.clean
+                ? "var(--k-state-rolledback)"
+                : unwind
+                  ? "var(--k-risk-high)"
+                  : "var(--k-risk-med)",
+            }}
+          >
+            <Icon
+              name={
+                unwind?.clean
+                  ? "check"
+                  : unwind && unwind.restored === 0
+                    ? "cross"
+                    : "shield-alert"
+              }
+            />
+            {unwind?.clean
+              ? "Automatic rollback confirmed"
+              : unwind
+                ? unwind.restored > 0
+                  ? "Automatic rollback incomplete"
+                  : "Automatic rollback failed"
+                : "Inverse ran (rollback unverified)"}
+          </h4>
+
+          {unwind ? (
+            <>
+              <p className="k-sm" style={{ margin: 0, overflowWrap: "anywhere" }}>
+                {unwind.clean
+                  ? `${unwind.restored} of ${unwind.attempted} action(s) inverted and verified against the pre-state witness.`
+                  : `${unwind.restored} of ${unwind.attempted} action(s) verified restored; prior state is not confirmed.${
+                      reverted
+                        ? " The inverse ran, but restoration failed verification."
+                        : ""
+                    }`}
+              </p>
+              {unwind.failures.length > 0 && (
+                <ul
+                  className="k-mono-sm"
+                  style={{
+                    margin: 0,
+                    paddingLeft: 18,
+                    color: "var(--k-risk-high)",
+                  }}
+                >
+                  {unwind.failures.map((failure, index) => (
+                    <li
+                      key={`${index}-${failure}`}
+                      style={{ overflowWrap: "anywhere" }}
+                    >
+                      {failure}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="k-sm k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
+              The action inverse ran, but no unwind verification record is
+              present to confirm prior state restoration.
+              {incident?.action?.error ? ` (${incident.action.error})` : ""}
+            </p>
+          )}
+        </div>
       )}
 
       {incident && (

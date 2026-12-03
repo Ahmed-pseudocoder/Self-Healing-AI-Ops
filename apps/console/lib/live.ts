@@ -297,6 +297,8 @@ export function useIncidents(selectedId: string): {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState<Incident | null>(null);
+  const currentId = useRef(selectedId);
+  currentId.current = selectedId;
 
   const load = useCallback(async () => {
     // try/catch, not just a falsy check: `refresh()` also calls this, and an
@@ -322,7 +324,7 @@ export function useIncidents(selectedId: string): {
       const { data } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: id } },
       });
-      if (data) setSelected(data);
+      if (data && currentId.current === id) setSelected(data);
     } catch {
       // Keep whatever is on screen. The list's retry will bring the page
       // back, and blanking the open incident mid-blip helps nobody.
@@ -335,14 +337,16 @@ export function useIncidents(selectedId: string): {
     void loadOne(selectedId);
   }, [selectedId, loadOne]);
 
+  const refresh = useCallback(() => {
+    void load();
+    void loadOne(currentId.current);
+  }, [load, loadOne]);
+
   return {
     incidents,
     loaded,
     selected,
-    refresh: () => {
-      void load();
-      void loadOne(selectedId);
-    },
+    refresh,
   };
 }
 
