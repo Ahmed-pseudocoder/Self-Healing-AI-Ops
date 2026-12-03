@@ -34,10 +34,13 @@ const RECONNECT_MS = 2000;
 export function useSystem(): {
   system: System | null;
   error: string;
+  stale: boolean;
+  lastReceivedAt: string;
   refresh: () => void;
 } {
   const [system, setSystem] = useState<System | null>(null);
   const [error, setError] = useState("");
+  const [lastReceivedAt, setLastReceivedAt] = useState("");
   // `/v1/system` probes the target, Ollama and Prometheus, so it can take
   // longer than the poll interval. Without this guard the interval stacks
   // overlapping requests and the slowest response wins, which reads as the
@@ -64,6 +67,7 @@ export function useSystem(): {
         return;
       }
       setSystem(data);
+      setLastReceivedAt(new Date().toISOString());
       setError("");
     } catch {
       setError(unreachable);
@@ -78,7 +82,13 @@ export function useSystem(): {
     return () => clearInterval(id);
   }, [load]);
 
-  return { system, error, refresh: () => void load() };
+  return {
+    system,
+    error,
+    stale: Boolean(error && system),
+    lastReceivedAt,
+    refresh: () => void load(),
+  };
 }
 
 /**
@@ -299,6 +309,7 @@ export function useIncidents(selectedId: string): {
   const [selected, setSelected] = useState<Incident | null>(null);
   const currentId = useRef(selectedId);
   currentId.current = selectedId;
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
     // try/catch, not just a falsy check: `refresh()` also calls this, and an
@@ -316,6 +327,7 @@ export function useIncidents(selectedId: string): {
   }, []);
 
   const loadOne = useCallback(async (id: string) => {
+    const seq = ++loadSeq.current;
     if (!id) {
       setSelected(null);
       return;
@@ -324,16 +336,19 @@ export function useIncidents(selectedId: string): {
       const { data } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: id } },
       });
-      if (data && currentId.current === id) setSelected(data);
+      if (data && currentId.current === id && loadSeq.current === seq) {
+        setSelected(data);
+      }
     } catch {
-      // Keep whatever is on screen. The list's retry will bring the page
-      // back, and blanking the open incident mid-blip helps nobody.
+      // Keep whatever is on screen for the SAME incident. Switching IDs clears
+      // stale selection immediately before fetching.
     }
   }, []);
 
   useLoadUntilReady(load);
 
   useEffect(() => {
+    setSelected((prev) => (prev?.incident_id === selectedId ? prev : null));
     void loadOne(selectedId);
   }, [selectedId, loadOne]);
 

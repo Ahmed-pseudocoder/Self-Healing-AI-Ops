@@ -303,11 +303,25 @@ button:disabled {
    overlay drawer. A drawer is the §6.1 design; this is the honest subset —
    every zone is still reachable, and nothing is hidden behind a control that
    does not exist yet. */
+.k-stream-box {
+  max-height: 260px;
+}
+
+/* < 1024: stack the zones naturally without trapping nested scroll boxes. */
 @media (max-width: 1023px) {
   .k-zones {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto;
+    grid-template-rows: max-content max-content max-content;
+    align-content: start;
     overflow-y: auto;
+  }
+  .k-zones > aside,
+  .k-zones > main {
+    overflow-y: visible;
+  }
+  .k-stream-box {
+    max-height: none;
+    overflow-y: visible;
   }
 }
 

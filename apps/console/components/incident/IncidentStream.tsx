@@ -19,6 +19,13 @@ import { ICOSAHEDRON } from "../ascii/icosahedron";
 import { StatePill } from "../ui/pills";
 import type { IncidentSummary, LoopEvent } from "@/lib/api";
 import { BAR_CELLS, bar, seconds } from "@/lib/ascii";
+import {
+  ALL_APPS,
+  RECENT_INCIDENTS_WINDOW,
+  partitionIncidents,
+  projectKeyFor,
+  projectLabelFor,
+} from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
 import { type LoopStage } from "@/lib/tokens";
 import { stateVar } from "@/lib/tokens";
@@ -58,12 +65,88 @@ export function reachedStages(
   return { reached, failed, inFlight };
 }
 
+function IncidentRow({
+  incident,
+  selected,
+  events,
+  onSelect,
+}: {
+  incident: IncidentSummary;
+  selected: boolean;
+  events: LoopEvent[];
+  onSelect: (id: string) => void;
+}) {
+  const { reached, failed, inFlight } = reachedStages(
+    events,
+    incident.incident_id,
+  );
+  const appName = projectLabelFor(projectKeyFor(incident.project));
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onSelect(incident.incident_id)}
+        aria-current={selected ? "true" : undefined}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "20px minmax(0, 1fr) auto auto auto",
+          gap: "var(--k-space-3)",
+          alignItems: "center",
+          width: "100%",
+          minHeight: 64,
+          padding: "var(--k-space-2) var(--k-space-3)",
+          textAlign: "left",
+          background: selected ? "var(--k-surface-raised)" : "var(--k-surface)",
+          border: `1px solid ${selected ? "var(--k-border-strong)" : "var(--k-border)"}`,
+          borderLeft: `2px solid ${selected ? stateVar(incident.status) : "transparent"}`,
+          borderRadius: "var(--k-radius-md)",
+          marginBottom: "var(--k-space-2)",
+          transition: "background var(--k-dur-fast) var(--k-ease)",
+        }}
+      >
+        <LoopRing
+          reached={reached}
+          failed={failed}
+          inFlight={inFlight}
+          size={20}
+        />
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: "block", fontWeight: 500 }}>
+            {incident.fault_class
+              ? `${incident.fault_class} ${faultName(incident.fault_class, incident.fault_name)}`
+              : "No fault class"}
+          </span>
+          <span
+            className="k-mono-sm k-faint"
+            style={{ display: "block", overflowWrap: "anywhere" }}
+          >
+            {appName} · {incident.incident_id}
+            {incident.service ? ` · ${incident.service}` : ""}
+            {incident.diagnosed_by ? ` · ${incident.diagnosed_by}` : ""}
+          </span>
+        </span>
+        <StatePill status={incident.status} />
+        <span className="k-xs k-muted" style={{ whiteSpace: "nowrap" }}>
+          {selected ? "Inspecting" : "Inspect"}
+        </span>
+        <span className="k-mono-sm k-faint" style={{ whiteSpace: "nowrap" }}>
+          {duration(incident.detected_at, incident.resolved_at)}
+        </span>
+      </button>
+    </li>
+  );
+}
+
 export function IncidentStream({
   incidents,
   selectedId,
   onSelect,
   events,
   loading = false,
+  maxVisible = 8,
+  appFilter = ALL_APPS,
+  loadedTotal,
+  onShowAllApps,
 }: {
   incidents: IncidentSummary[];
   selectedId: string;
@@ -72,12 +155,49 @@ export function IncidentStream({
   /** True until the first list arrives. An empty list before then is not
    *  "no incidents", and drawing that empty state flashed on every load. */
   loading?: boolean;
+  /** Maximum rows rendered on the dashboard AFTER filtering & active priority. */
+  maxVisible?: number;
+  appFilter?: string;
+  /** Unfiltered recent window count returned by `/v1/incidents` before filtering. */
+  loadedTotal?: number;
+  onShowAllApps?: () => void;
 }) {
+  const { active, past } = partitionIncidents(incidents);
+  const shownActive = active.slice(0, maxVisible);
+  const remaining = Math.max(0, maxVisible - shownActive.length);
+  const shownPast = past.slice(0, remaining);
+  const shownCount = shownActive.length + shownPast.length;
+  const awaitingCount = active.filter(
+    (i) => i.status === "AWAITING_APPROVAL",
+  ).length;
+  const appLabel = projectLabelFor(appFilter);
+  const filteredEmpty =
+    incidents.length === 0 && appFilter !== ALL_APPS;
+
   return (
     <section aria-labelledby="stream-heading" aria-busy={loading}>
-      <h2 id="stream-heading" style={{ marginBottom: "var(--k-space-3)" }}>
-        Incidents
-      </h2>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: "var(--k-space-2)",
+          marginBottom: "var(--k-space-3)",
+        }}
+      >
+        <h2 id="stream-heading">Incidents</h2>
+        {!loading && loadedTotal !== undefined && loadedTotal > 0 && (
+          <p className="k-xs k-faint" style={{ margin: 0 }}>
+            Showing {shownCount} of {incidents.length} in {appLabel}
+            {loadedTotal > incidents.length
+              ? ` (from ${loadedTotal} newest loaded${loadedTotal >= RECENT_INCIDENTS_WINDOW ? `, API window ${RECENT_INCIDENTS_WINDOW}` : ""})`
+              : loadedTotal >= RECENT_INCIDENTS_WINDOW
+                ? ` (API recent window limit: ${RECENT_INCIDENTS_WINDOW})`
+                : ""}
+          </p>
+        )}
+      </div>
 
       {loading ? (
         // §8 Loading: a skeleton block the height of one row, never a spinner.
@@ -89,6 +209,37 @@ export function IncidentStream({
             background: "var(--k-surface-raised)",
           }}
         />
+      ) : filteredEmpty ? (
+        <div
+          style={{
+            padding: "var(--k-space-3)",
+            borderRadius: "var(--k-radius-sm)",
+            border: "1px dashed var(--k-border)",
+          }}
+        >
+          <p className="k-sm k-muted" style={{ margin: 0 }}>
+            No active or completed incidents for {appLabel} in the{" "}
+            {loadedTotal ?? 0} recent loaded runs.
+          </p>
+          {onShowAllApps && (
+            <button
+              type="button"
+              onClick={onShowAllApps}
+              className="k-sm"
+              style={{
+                marginTop: "var(--k-space-2)",
+                minHeight: 40,
+                padding: "0 var(--k-space-3)",
+                borderRadius: "var(--k-radius-md)",
+                border: "1px solid var(--k-border-strong)",
+                background: "transparent",
+                color: "var(--k-text)",
+              }}
+            >
+              Show All Apps
+            </button>
+          )}
+        </div>
       ) : incidents.length === 0 ? (
         <>
           {/* Decoration only (§7.12 A): the sentence carries the meaning. */}
@@ -104,65 +255,78 @@ export function IncidentStream({
           </p>
         </>
       ) : (
-        <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-          {incidents.map((incident) => {
-            const selected = incident.incident_id === selectedId;
-            const { reached, failed, inFlight } = reachedStages(
-              events,
-              incident.incident_id,
-            );
-            return (
-              <li key={incident.incident_id}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(incident.incident_id)}
-                  aria-current={selected ? "true" : undefined}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "20px 1fr auto auto",
-                    gap: "var(--k-space-3)",
-                    alignItems: "center",
-                    width: "100%",
-                    minHeight: 64,
-                    padding: "var(--k-space-2) var(--k-space-3)",
-                    textAlign: "left",
-                    background: selected
-                      ? "var(--k-surface-raised)"
-                      : "var(--k-surface)",
-                    border: `1px solid ${selected ? "var(--k-border-strong)" : "var(--k-border)"}`,
-                    borderLeft: `2px solid ${selected ? stateVar(incident.status) : "transparent"}`,
-                    borderRadius: "var(--k-radius-md)",
-                    marginBottom: "var(--k-space-2)",
-                    transition: "background var(--k-dur-fast) var(--k-ease)",
-                  }}
-                >
-                  <LoopRing
-                    reached={reached}
-                    failed={failed}
-                    inFlight={inFlight}
-                    size={20}
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
+          <div>
+            <h3 className="k-xs k-muted" style={{ margin: "0 0 var(--k-space-2)" }}>
+              Active incidents ({active.length}
+              {awaitingCount > 0 ? ` · ${awaitingCount} awaiting approval` : ""})
+            </h3>
+            {shownActive.length > 0 ? (
+              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {shownActive.map((incident) => (
+                  <IncidentRow
+                    key={incident.incident_id}
+                    incident={incident}
+                    selected={incident.incident_id === selectedId}
+                    events={events}
+                    onSelect={onSelect}
                   />
-                  <span style={{ minWidth: 0 }}>
-                    <span style={{ display: "block", fontWeight: 500 }}>
-                      {incident.fault_class
-                        ? `${incident.fault_class} ${faultName(incident.fault_class, incident.fault_name)}`
-                        : "No fault class"}
-                    </span>
-                    <span className="k-mono-sm k-faint">
-                      {incident.incident_id}
-                      {incident.service ? ` · ${incident.service}` : ""}
-                      {incident.diagnosed_by ? ` · ${incident.diagnosed_by}` : ""}
-                    </span>
-                  </span>
-                  <StatePill status={incident.status} />
-                  <span className="k-mono-sm k-faint">
-                    {duration(incident.detected_at, incident.resolved_at)}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                ))}
+              </ul>
+            ) : (
+              <p className="k-xs k-faint" style={{ margin: 0 }}>
+                No active incidents needing attention
+                {appFilter !== ALL_APPS ? ` for ${appLabel}` : ""}.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <h3 className="k-xs k-muted" style={{ margin: "0 0 var(--k-space-2)" }}>
+              Past activity ({past.length})
+            </h3>
+            {shownPast.length > 0 ? (
+              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {shownPast.map((incident) => (
+                  <IncidentRow
+                    key={incident.incident_id}
+                    incident={incident}
+                    selected={incident.incident_id === selectedId}
+                    events={events}
+                    onSelect={onSelect}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="k-xs k-faint" style={{ margin: 0 }}>
+                {active.length >= maxVisible
+                  ? "Past activity is omitted while active incidents fill the dashboard view."
+                  : "No completed incidents in this view."}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!loading && (
+        <nav
+          aria-label="Past activity destinations"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "var(--k-space-3)",
+            marginTop: "var(--k-space-2)",
+          }}
+        >
+          <span className="k-sm">
+            <Link href="/history">Open the full history</Link>
+            <span className="k-faint"> · all stored runs (global)</span>
+          </span>
+          <span className="k-sm">
+            <Link href="/logs">Operational logs (global)</Link>
+            <span className="k-faint"> · control-plane &amp; target logs</span>
+          </span>
+        </nav>
       )}
     </section>
   );

@@ -1,0 +1,436 @@
+/**
+ * Phase 3 regression suite: live health honesty, active/past separation,
+ * "All Apps" view filtering, filter-before-limit, cross-project deep links,
+ * Back/Forward navigation, and delayed-response isolation.
+ */
+
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { GET, PUT, POST } = vi.hoisted(() => ({
+  GET: vi.fn(),
+  PUT: vi.fn(),
+  POST: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return { ...actual, api: { GET, PUT, POST } };
+});
+
+import OperationsPage from "@/app/page";
+import { SystemHealth } from "@/components/safety/SystemHealth";
+import type { Incident, IncidentSummary } from "@/lib/api";
+import { deriveTargetHealth } from "@/lib/dashboard";
+
+import * as fx from "./fixtures";
+import { lastSocket } from "./setup";
+
+const makeSummary = (
+  id: string,
+  project: string,
+  status: IncidentSummary["status"],
+  faultClass = "F06",
+): IncidentSummary => ({
+  incident_id: id,
+  project,
+  status,
+  detected_at: "2026-10-16T11:00:00+00:00",
+  resolved_at:
+    status === "RESOLVED" || status === "NO_FAULT" || status === "ESCALATED"
+      ? "2026-10-16T11:01:00+00:00"
+      : "",
+  fault_class: faultClass,
+  fault_name: faultClass === "F01" ? "endpoint_outage" : "retrieval_collapse",
+  service: "backend",
+  diagnosed_by: "llm_rca",
+  outcome: `${status.toLowerCase()} outcome`,
+});
+
+const makeDetail = (
+  id: string,
+  project: string,
+  status: Incident["status"],
+  extra: Partial<Incident> = {},
+): Incident => ({
+  ...fx.resolvedIncident,
+  incident_id: id,
+  project,
+  status,
+  awaiting_approval: status === "AWAITING_APPROVAL",
+  resolved_at: status === "RESOLVED" ? "2026-10-16T11:01:00+00:00" : "",
+  outcome: `${status.toLowerCase()} for ${project}`,
+  decision:
+    status === "AWAITING_APPROVAL" ? fx.awaitingIncident.decision : fx.resolvedIncident.decision,
+  ...extra,
+});
+
+beforeEach(() => {
+  GET.mockReset().mockResolvedValue({ data: undefined, error: undefined });
+  PUT.mockReset().mockResolvedValue({ data: fx.modeState, error: undefined });
+  POST.mockReset().mockResolvedValue({ data: {}, error: undefined });
+  window.history.replaceState({}, "", "/");
+});
+
+describe("live health signals and telemetry freshness", () => {
+  it("distinguishes configured target health from control-plane deps and avoids Healthy without signals", () => {
+    const healthy = deriveTargetHealth(fx.system, "", false, [
+      makeDetail("INC-H", "simple-rag", "HEALING"),
+    ]);
+    expect(healthy.severity).toBe("Healthy");
+    expect(healthy.lifecycleLabel).toBe("Healing");
+    expect(healthy.targetDeps.map((d) => d.name)).toEqual([
+      "Target application",
+      "Target database",
+      "Ollama, target path",
+    ]);
+
+    // Secondary target dependency failing -> Degraded
+    const degradedSys = {
+      ...fx.system,
+      dependencies: fx.system.dependencies.map((d) =>
+        d.name === "Target database" ? { ...d, ok: false, detail: "timeout" } : d,
+      ),
+    };
+    expect(deriveTargetHealth(degradedSys, "", false, []).severity).toBe("Degraded");
+
+    // Primary target application down -> Critical
+    const criticalSys = {
+      ...fx.system,
+      dependencies: fx.system.dependencies.map((d) =>
+        d.name === "Target application" ? { ...d, ok: false, detail: "503" } : d,
+      ),
+    };
+    expect(deriveTargetHealth(criticalSys, "", false, []).severity).toBe("Critical");
+
+    // Empty dependency list -> Unavailable, never Healthy
+    expect(
+      deriveTargetHealth({ ...fx.system, dependencies: [] }, "", false, []).severity,
+    ).toBe("Unavailable");
+
+    // Render with stale poll + unavailable corpus/metrics + Healing lifecycle
+    const unavailableSys = {
+      ...fx.system,
+      rerank_threshold: null,
+      corpus: null,
+    };
+    render(
+      <SystemHealth
+        system={unavailableSys}
+        error="Cannot reach the Kavach control plane."
+        stale
+        lastReceivedAt="2026-10-16T11:02:03+00:00"
+        metrics={fx.emptyMetrics}
+        incidents={[makeDetail("INC-H", "simple-rag", "HEALING")]}
+        viewedAppLabel="checkout-rag"
+      />,
+    );
+
+    expect(screen.getByText("Stale")).toBeInTheDocument();
+    expect(screen.getByText("Healing")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/Telemetry stale/);
+    expect(screen.getAllByText(/Last received: 11:02:03 UTC/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Live health and controls belong to/)).toHaveTextContent("simple-rag");
+    expect(screen.getByText("Target probes · simple-rag")).toBeInTheDocument();
+    expect(screen.getByText("Control plane & store")).toBeInTheDocument();
+    expect(screen.getAllByText("unavailable").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/Global metrics across all stored apps/)).toBeInTheDocument();
+  });
+
+  it("keeps target severity Healthy when only safety policy is unreadable, and renders unknown downstream probes honestly", () => {
+    // (a) Healthy target probes + unavailable safety policy (`mode_is_enforced: false`)
+    const policyUnavailable = {
+      ...fx.system,
+      mode_is_enforced: false,
+      dependencies: fx.system.dependencies.map((d) =>
+        d.name === "Safety policy" ? { ...d, ok: false, detail: "unreadable manifest" } : d,
+      ),
+    };
+    const health = deriveTargetHealth(policyUnavailable, "", false, []);
+    expect(health.severity).toBe("Healthy");
+
+    const { unmount } = render(
+      <SystemHealth system={policyUnavailable} error="" stale={false} />,
+    );
+    expect(screen.getByText("Healthy")).toBeInTheDocument();
+    expect(screen.getByText(/fallback, not this project’s policy/i)).toBeInTheDocument();
+    unmount();
+
+    // (b) Unreachable target + explicit "unknown: the target is unreachable" downstream probes
+    const unreachableTarget = {
+      ...fx.system,
+      dependencies: [
+        { name: "Kavach control plane", ok: true, detail: "version 0.1.0", endpoint: "self" },
+        { name: "Target application", ok: false, detail: "ConnectionRefusedError", endpoint: "http://localhost:8000/healthz" },
+        { name: "Target database", ok: false, detail: "unknown: the target is unreachable", endpoint: "postgres (via target)" },
+        { name: "Ollama, target path", ok: false, detail: "unknown: the target is unreachable", endpoint: "via Toxiproxy" },
+      ],
+    };
+    expect(deriveTargetHealth(unreachableTarget, "", false, []).severity).toBe("Critical");
+
+    render(<SystemHealth system={unreachableTarget} error="" stale={false} />);
+    expect(screen.getByText("Critical")).toBeInTheDocument();
+    const targetAppRow = screen.getByText("Target application").closest("li")!;
+    const targetDbRow = screen.getByText("Target database").closest("li")!;
+    const targetLlmRow = screen.getByText("Ollama, target path").closest("li")!;
+    expect(within(targetAppRow).getByText("failing")).toBeInTheDocument();
+    expect(within(targetDbRow).getByText("unknown")).toBeInTheDocument();
+    expect(within(targetDbRow).queryByText("failing")).not.toBeInTheDocument();
+    expect(within(targetLlmRow).getByText("unknown")).toBeInTheDocument();
+    expect(within(targetLlmRow).queryByText("failing")).not.toBeInTheDocument();
+  });
+
+  it("surfaces a distinct safety-policy warning beside controls when mode_is_enforced is false", async () => {
+    GET.mockImplementation((path: string) => {
+      if (path === "/v1/system") {
+        return Promise.resolve({
+          data: { ...fx.system, mode_is_enforced: false },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/auto-check") {
+        return Promise.resolve({
+          data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents") return Promise.resolve({ data: [], error: undefined });
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    render(<OperationsPage />);
+    const healthAside = screen.getByRole("complementary", { name: "System health" });
+    expect(await within(healthAside).findByText("Healthy")).toBeInTheDocument();
+    expect(within(healthAside).getByText(/Safety policy warning · simple-rag/)).toBeInTheDocument();
+  });
+});
+
+describe("dashboard hierarchy, All Apps filter, and cross-project selection", () => {
+  it("filters before applying the stream limit, isolates apps, and clears out-of-scope approval controls", async () => {
+    const user = userEvent.setup();
+    const list: IncidentSummary[] = [
+      makeSummary("INC-A-WAIT", "simple-rag", "AWAITING_APPROVAL", "F06"),
+      makeSummary("INC-A-HEAL", "simple-rag", "HEALING", "F01"),
+      ...Array.from({ length: 8 }, (_, i) =>
+        makeSummary(`INC-A-PAST-${i}`, "simple-rag", "RESOLVED", "F06"),
+      ),
+      // Pushed beyond the unfiltered 8-row limit, yet inside the API recent window
+      makeSummary("INC-B-PAST-1", "checkout-rag", "RESOLVED", "F01"),
+      makeSummary("INC-B-PAST-2", "checkout-rag", "ESCALATED", "F07"),
+      makeSummary("INC-UNASSIGNED", "", "RESOLVED", "F08"),
+    ];
+    const details: Record<string, Incident> = {
+      "INC-A-WAIT": makeDetail("INC-A-WAIT", "simple-rag", "AWAITING_APPROVAL"),
+      "INC-A-HEAL": makeDetail("INC-A-HEAL", "simple-rag", "HEALING"),
+      "INC-B-PAST-1": makeDetail("INC-B-PAST-1", "checkout-rag", "RESOLVED", { fault_class: "F01" }),
+      "INC-B-PAST-2": makeDetail("INC-B-PAST-2", "checkout-rag", "ESCALATED", { fault_class: "F07" }),
+      "INC-UNASSIGNED": makeDetail("INC-UNASSIGNED", "", "RESOLVED", { fault_class: "F08" }),
+    };
+
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/auto-check") {
+        return Promise.resolve({
+          data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents") return Promise.resolve({ data: list, error: undefined });
+      if (path === "/v1/incidents/{incident_id}") {
+        const id = init?.params?.path?.incident_id ?? "";
+        return Promise.resolve({ data: details[id], error: undefined });
+      }
+      if (path === "/v1/incidents/{incident_id}/events") {
+        return Promise.resolve({ data: [], error: undefined });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    render(<OperationsPage />);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const stream = (await screen.findByRole("heading", { name: "Incidents" })).closest("section")!;
+
+    // Active section prioritizes awaiting & healing; Past activity stays separate with distinct links
+    expect(within(stream).getByText(/Active incidents \(2 · 1 awaiting approval\)/)).toBeInTheDocument();
+    expect(within(stream).getByText(/Past activity \(11\)/)).toBeInTheDocument();
+    expect(within(stream).getByRole("link", { name: "Open the full history" })).toHaveAttribute("href", "/history");
+    expect(within(stream).getByRole("link", { name: "Operational logs (global)" })).toHaveAttribute("href", "/logs");
+
+    // Approval panel is mounted for active incident INC-A-WAIT
+    await within(inspector).findByRole("heading", { name: "Approval required" });
+
+    // Real app options built from API projects + honest fallback for unassigned row
+    const appSelect = screen.getByRole("combobox", { name: "Filter incidents by app" });
+    const optLabels = within(appSelect)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(optLabels).toEqual(["All Apps", "checkout-rag", "simple-rag", "Unassigned app"]);
+
+    // Filter to checkout-rag (all its runs were past index 8 globally, and zero are active!)
+    await user.selectOptions(appSelect, "checkout-rag");
+
+    // Out-of-scope ApprovalPanel and incident header for simple-rag disappear immediately
+    expect(within(inspector).queryByRole("heading", { name: "Approval required" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_text, node) =>
+          node?.tagName === "P" &&
+          (node.textContent ?? "").includes("Viewing incidents for checkout-rag") &&
+          (node.textContent ?? "").includes("Run loop, mode, and live health probes still target simple-rag"),
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Applies to configured target simple-rag/)).toBeInTheDocument();
+    expect(screen.getByText(/Targets simple-rag/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run loop" })).toHaveAttribute(
+      "title",
+      "Run one pass against configured target simple-rag",
+    );
+
+    // Filter-before-limit reveals checkout-rag's 2 rows and explains scope cleanly
+    expect(within(stream).getByText(/Showing 2 of 2 in checkout-rag \(from 13 newest loaded\)/)).toBeInTheDocument();
+    expect(within(stream).getByText("No active incidents needing attention for checkout-rag.")).toBeInTheDocument();
+    expect(within(stream).getByRole("button", { name: /INC-B-PAST-1/ })).toBeInTheDocument();
+    expect(within(stream).getByRole("button", { name: /INC-B-PAST-2/ })).toBeInTheDocument();
+
+    // Preserves selected checkout-rag incident across ordinary same-incident polling
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1, name: /F01 Primary LLM endpoint outage/ })).toBeInTheDocument(),
+    );
+    act(() => {
+      lastSocket()?.receive({
+        seq: 1,
+        at: "2026-10-16T11:02:00+00:00",
+        incident_id: "INC-B-PAST-1",
+        stage: "resolve",
+        status: "ok",
+        message: "poll tick",
+      });
+    });
+    expect(appSelect).toHaveValue("checkout-rag");
+    expect(screen.getByRole("heading", { level: 1, name: /F01 Primary LLM endpoint outage/ })).toBeInTheDocument();
+
+    // Switch back to simple-rag -> INC-A-WAIT is selected & ApprovalPanel returns; Run loop still targets simple-rag
+    await user.selectOptions(appSelect, "simple-rag");
+    await within(inspector).findByRole("heading", { name: "Approval required" });
+
+    // Switch to Unassigned app -> shows unassigned row honestly
+    await user.selectOptions(appSelect, "__unassigned__");
+    expect(within(stream).getByRole("button", { name: /Unassigned app · INC-UNASSIGNED/ })).toBeInTheDocument();
+  });
+
+  it("reveals deep-linked or follow-up incidents across filters, preserves Back/Forward, and drops delayed stale responses", async () => {
+    const user = userEvent.setup();
+    const list: IncidentSummary[] = [
+      makeSummary("INC-A-WAIT", "simple-rag", "AWAITING_APPROVAL", "F06"),
+      makeSummary("INC-B-ONLY", "checkout-rag", "RESOLVED", "F01"),
+    ];
+    let resolveDelayedB: ((v: unknown) => void) | null = null;
+    const details: Record<string, Incident> = {
+      "INC-A-WAIT": makeDetail("INC-A-WAIT", "simple-rag", "AWAITING_APPROVAL"),
+      "INC-B-ONLY": makeDetail("INC-B-ONLY", "checkout-rag", "RESOLVED", { fault_class: "F01" }),
+      "INC-A-FOLLOWUP": makeDetail("INC-A-FOLLOWUP", "simple-rag", "RUNNING", { fault_class: "F06" }),
+    };
+
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/auto-check") {
+        return Promise.resolve({
+          data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents") return Promise.resolve({ data: list, error: undefined });
+      if (path === "/v1/incidents/{incident_id}") {
+        const id = init?.params?.path?.incident_id ?? "";
+        if (id === "INC-B-ONLY" && resolveDelayedB === null) {
+          return new Promise((resolve) => {
+            resolveDelayedB = resolve;
+          });
+        }
+        return Promise.resolve({ data: details[id], error: undefined });
+      }
+      if (path === "/v1/incidents/{incident_id}/events") {
+        return Promise.resolve({ data: [], error: undefined });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    POST.mockResolvedValueOnce({
+      data: {
+        incident_id: "INC-A-FOLLOWUP",
+        started_at: "2026-10-16T11:03:00+00:00",
+        mode: "APPROVAL",
+        rca_enabled: true,
+        approved_from: "INC-A-WAIT",
+      },
+      error: undefined,
+    });
+
+    render(<OperationsPage />);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByRole("heading", { name: "Approval required" });
+
+    // Start approval of INC-A-WAIT cleanly
+    const plan = within(inspector).getByLabelText(/Proposed plan/);
+    Object.defineProperty(plan, "scrollHeight", { value: 400, configurable: true });
+    Object.defineProperty(plan, "clientHeight", { value: 200, configurable: true });
+    Object.defineProperty(plan, "scrollTop", { value: 200, configurable: true });
+    act(() => {
+      plan.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector).getByRole("button", { name: "Approve repair" }));
+    details["INC-A-WAIT"] = makeDetail("INC-A-WAIT", "simple-rag", "APPROVED");
+    await user.click(within(inspector).getByRole("button", { name: "Confirm approval" }));
+
+    const followUpLink = await within(inspector).findByRole("link", {
+      name: /Open follow-up run INC-A-FOLLOWUP/,
+    });
+
+    // Switch filter to checkout-rag -> triggers slow GET for INC-B-ONLY, then switch quickly back to simple-rag
+    const appSelect = screen.getByRole("combobox", { name: "Filter incidents by app" });
+    await user.selectOptions(appSelect, "checkout-rag");
+    await user.selectOptions(appSelect, "simple-rag");
+
+    // Resolve delayed INC-B-ONLY response AFTER leaving checkout-rag -> must NOT reappear under simple-rag
+    await act(async () => {
+      resolveDelayedB?.({ data: details["INC-B-ONLY"], error: undefined });
+    });
+    expect(screen.queryByText(/INC-B-ONLY · backend/)).not.toBeInTheDocument();
+
+    // Filter back to checkout-rag (which hides simple-rag runs), then click Phase 2 follow-up link ->
+    // predictable rule widens filter back to All Apps and opens INC-A-FOLLOWUP
+    await user.selectOptions(appSelect, "checkout-rag");
+    await user.click(followUpLink);
+    expect(appSelect).toHaveValue("ALL");
+    await waitFor(() =>
+      expect(screen.getByTitle(/INC-A-FOLLOWUP/)).toBeInTheDocument(),
+    );
+
+    // Back/Forward popstate navigation with ?incident=
+    window.history.pushState({}, "", "/?incident=INC-B-ONLY");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() =>
+      expect(screen.getByTitle(/INC-B-ONLY · backend/)).toBeInTheDocument(),
+    );
+
+    window.history.pushState({}, "", "/?incident=INC-A-FOLLOWUP");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() =>
+      expect(screen.getByTitle(/INC-A-FOLLOWUP · backend/)).toBeInTheDocument(),
+    );
+  });
+});

@@ -33,9 +33,11 @@ const BLURB: Record<Mode, string> = {
 export function ModeSwitch({
   state,
   onChanged,
+  targetProject,
 }: {
   state: ModeState | null;
   onChanged: (next: ModeState) => void;
+  targetProject?: string;
 }) {
   const [confirming, setConfirming] = useState<Mode | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,6 +78,11 @@ export function ModeSwitch({
   return (
     <section aria-labelledby="mode-heading" className="k-card">
       <h3 id="mode-heading">Operating mode</h3>
+      {targetProject && (
+        <p className="k-xs k-faint" style={{ margin: "2px 0 0" }}>
+          Applies to configured target {targetProject}
+        </p>
+      )}
 
       <div
         role="radiogroup"

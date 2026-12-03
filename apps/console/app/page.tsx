@@ -16,16 +16,15 @@
 
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ActionPlan } from "@/components/incident/ActionPlan";
 import { DiagnosisCard } from "@/components/incident/DiagnosisCard";
 import { EvidenceList } from "@/components/incident/EvidenceList";
-import Link from "next/link";
-
 import { IncidentStream, reachedStages } from "@/components/incident/IncidentStream";
 import { LoopRing } from "@/components/incident/LoopRing";
 import { Timeline } from "@/components/incident/Timeline";
+import { VerificationStrip } from "@/components/incident/VerificationStrip";
 import { ApprovalPanel } from "@/components/safety/ApprovalPanel";
 import { AutoCheckSwitch } from "@/components/safety/AutoCheckSwitch";
 import { DecisionFeedback, type DecisionOutcome } from "@/components/safety/DecisionFeedback";
@@ -34,8 +33,15 @@ import { SystemHealth } from "@/components/safety/SystemHealth";
 import { Icon } from "@/components/ui/Icon";
 import { Rail } from "@/components/ui/Rail";
 import { StatePill, sentence } from "@/components/ui/pills";
-import { VerificationStrip } from "@/components/incident/VerificationStrip";
 import { api } from "@/lib/api";
+import {
+  ALL_APPS,
+  buildAppOptions,
+  filterIncidentsByApp,
+  partitionIncidents,
+  projectKeyFor,
+  projectLabelFor,
+} from "@/lib/dashboard";
 import { faultName } from "@/lib/faults";
 import {
   mergeEvents,
@@ -58,9 +64,16 @@ const ONE_LINE: React.CSSProperties = {
 };
 
 export default function OperationsPage() {
-  const { system, error, refresh: refreshSystem } = useSystem();
+  const {
+    system,
+    error,
+    stale,
+    lastReceivedAt,
+    refresh: refreshSystem,
+  } = useSystem();
   const { mode, metrics, setMode, refresh: refreshSafety } = useSafetyState();
   const { events, connected } = useEvents();
+  const [appFilter, setAppFilter] = useState(ALL_APPS);
   const [selectedId, setSelectedId] = useState("");
   const { incidents, loaded, selected, refresh } = useIncidents(selectedId);
   const [openEvidence, setOpenEvidence] = useState("");
@@ -71,35 +84,97 @@ export default function OperationsPage() {
   const [checkingNoticeId, setCheckingNoticeId] = useState("");
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+  // Explicit deep-link / follow-up run target bypasses active app filter by
+  // widening the view filter to All Apps so the requested incident is shown.
+  const explicitTargetRef = useRef("");
+
+  const appOptions = useMemo(
+    () => buildAppOptions(incidents, system),
+    [incidents, system],
+  );
+  const filteredIncidents = useMemo(
+    () => filterIncidentsByApp(incidents, appFilter),
+    [incidents, appFilter],
+  );
+  const { active: activeIncidents, past: pastIncidents } = useMemo(
+    () => partitionIncidents(filteredIncidents),
+    [filteredIncidents],
+  );
+  const orderedFiltered = useMemo(
+    () => [...activeIncidents, ...pastIncidents],
+    [activeIncidents, pastIncidents],
+  );
 
   // The History page (and approved-run links) target /?incident=<id>.
   // Keep URL arrival and browser history transitions aligned with selection.
   useEffect(() => {
     const syncFromLocation = (): void => {
       const wanted = new URLSearchParams(window.location.search).get("incident");
-      if (wanted) setSelectedId(wanted);
+      if (wanted) {
+        explicitTargetRef.current = wanted;
+        setAppFilter(ALL_APPS);
+        setSelectedId(wanted);
+      } else {
+        explicitTargetRef.current = "";
+      }
     };
     syncFromLocation();
     window.addEventListener("popstate", syncFromLocation);
     return () => window.removeEventListener("popstate", syncFromLocation);
   }, []);
 
-  // Jump to a run when it STARTS, and otherwise to the newest incident, so the
-  // demo needs no clicking to land on the right row. Once per run: it used to
-  // re-follow on every render, so during a run any incident the operator
-  // clicked snapped straight back to the running one.
+  // Jump to a run when it STARTS (if in view), and otherwise pick the highest
+  // priority incident inside the active filter so out-of-scope runs never hijack.
   const followed = useRef("");
   useEffect(() => {
     const running = system?.running_incident_id;
     if (running && running !== followed.current) {
       followed.current = running;
-      setSelectedId(running);
-      return;
+      const matchesFilter =
+        appFilter === ALL_APPS ||
+        !system?.project ||
+        projectKeyFor(system.project) === appFilter;
+      if (matchesFilter) {
+        explicitTargetRef.current = "";
+        setSelectedId(running);
+        return;
+      }
     }
-    if (!selectedId && incidents.length > 0) {
-      setSelectedId(incidents[0]?.incident_id ?? "");
+    if (explicitTargetRef.current) return;
+    if (!selectedId && orderedFiltered.length > 0) {
+      setSelectedId(orderedFiltered[0]?.incident_id ?? "");
     }
-  }, [system?.running_incident_id, incidents, selectedId]);
+  }, [
+    system?.running_incident_id,
+    system?.project,
+    appFilter,
+    orderedFiltered,
+    selectedId,
+  ]);
+
+  const changeAppFilter = useCallback(
+    (nextFilter: string): void => {
+      explicitTargetRef.current = "";
+      setAppFilter(nextFilter);
+      const nextFiltered = filterIncidentsByApp(incidents, nextFilter);
+      if (selectedId && nextFiltered.some((i) => i.incident_id === selectedId)) {
+        return;
+      }
+      const { active, past } = partitionIncidents(nextFiltered);
+      setSelectedId(active[0]?.incident_id ?? past[0]?.incident_id ?? "");
+    },
+    [incidents, selectedId],
+  );
+
+  const openLinkedIncident = useCallback(
+    (targetId: string): void => {
+      explicitTargetRef.current = targetId;
+      setAppFilter(ALL_APPS);
+      setSelectedId(targetId);
+      refresh();
+    },
+    [refresh],
+  );
 
   // Refetch the incident when a stage finishes: the socket carries progress
   // lines, the REST detail carries the structured record the cards render.
@@ -123,7 +198,7 @@ export default function OperationsPage() {
             storedEvents,
             events.filter((e) => !e.incident_id || e.incident_id === selectedId),
           )
-        : events,
+        : [],
     [events, storedEvents, selectedId],
   );
 
@@ -161,27 +236,39 @@ export default function OperationsPage() {
     }
   };
 
+  const inspected = useMemo(() => {
+    if (!selected || selected.incident_id !== selectedId) return null;
+    if (
+      appFilter === ALL_APPS ||
+      explicitTargetRef.current === selected.incident_id ||
+      projectKeyFor(selected.project) === appFilter
+    ) {
+      return selected;
+    }
+    return null;
+  }, [selected, selectedId, appFilter]);
+
   const busy = Boolean(system?.loop_running) || starting;
-  // "No active incident" only when nothing is selected. A selected incident
-  // with no class (nothing found, or not enough evidence) said the same,
-  // which read as if the selection had not happened.
-  const title = selected?.fault_class
-    ? `${selected.fault_class} ${faultName(selected.fault_class, selected.fault_name)}`
-    : selected
+  // "No active incident" only when nothing is in scope/selected. A selected
+  // incident with no class says "No fault class".
+  const title = inspected?.fault_class
+    ? `${inspected.fault_class} ${faultName(inspected.fault_class, inspected.fault_name)}`
+    : inspected
       ? "No fault class"
       : "No active incident";
-  const meta = selected
+  const meta = inspected
     ? [
-        selected.incident_id,
-        selected.service,
-        selected.detected_at && `detected ${selected.detected_at.slice(11, 19)}`,
-        selected.diagnosed_by,
+        projectLabelFor(projectKeyFor(inspected.project)),
+        inspected.incident_id,
+        inspected.service,
+        inspected.detected_at && `detected ${inspected.detected_at.slice(11, 19)}`,
+        inspected.diagnosed_by,
       ]
         .filter(Boolean)
         .join(" · ")
     : "";
-  const evidence = selected?.rca?.evidence ?? [];
-  const cited = selected?.rca?.diagnosis?.evidence_ids ?? [];
+  const evidence = inspected?.rca?.evidence ?? [];
+  const cited = inspected?.rca?.diagnosis?.evidence_ids ?? [];
 
   const recordOutcome = (outcome: DecisionOutcome): void => {
     const isTerminal =
@@ -253,13 +340,17 @@ export default function OperationsPage() {
   const visibleNotices = decisionNotices.filter(
     (notice) =>
       !(
-        selected?.awaiting_approval &&
-        notice.incidentId === selected.incident_id &&
+        inspected?.awaiting_approval &&
+        notice.incidentId === inspected.incident_id &&
         (notice.kind === "uncertain" ||
           notice.kind === "conflict" ||
           notice.kind === "error")
       ),
   );
+  const viewingOtherApp =
+    appFilter !== ALL_APPS &&
+    Boolean(system?.project) &&
+    projectKeyFor(system?.project) !== appFilter;
 
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
@@ -276,10 +367,52 @@ export default function OperationsPage() {
           aria-label="System health"
           style={{ minWidth: 0 }}
         >
-          <SystemHealth system={system} error={error} metrics={metrics} />
+          <SystemHealth
+            system={system}
+            error={error}
+            stale={stale}
+            lastReceivedAt={lastReceivedAt}
+            incidents={incidents}
+            metrics={metrics}
+            viewedAppLabel={projectLabelFor(appFilter)}
+          />
+          {system && !system.mode_is_enforced && (
+            <div
+              role="alert"
+              className="k-card"
+              style={{
+                marginTop: "var(--k-space-4)",
+                borderColor: "var(--k-risk-med)",
+                background: "var(--k-risk-med-bg)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <p
+                className="k-sm"
+                style={{
+                  margin: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontWeight: 600,
+                  color: "var(--k-risk-med)",
+                }}
+              >
+                <Icon name="shield-alert" />
+                Safety policy warning · {system.project}
+              </p>
+              <p className="k-xs" style={{ margin: 0, color: "var(--k-text)" }}>
+                Target safety policy could not be read, so mode {system.mode} is
+                a fallback and all repairs are refused.
+              </p>
+            </div>
+          )}
           <div style={{ marginTop: "var(--k-space-4)" }}>
             <ModeSwitch
               state={mode}
+              targetProject={system?.project}
               onChanged={(next) => {
                 setMode(next);
                 refreshSystem();
@@ -287,7 +420,10 @@ export default function OperationsPage() {
             />
           </div>
           <div style={{ marginTop: "var(--k-space-4)" }}>
-            <AutoCheckSwitch mode={system?.mode ?? "SIMULATION"} />
+            <AutoCheckSwitch
+              mode={system?.mode ?? "SIMULATION"}
+              targetProject={system?.project}
+            />
           </div>
         </aside>
 
@@ -306,6 +442,7 @@ export default function OperationsPage() {
             style={{
               padding: "var(--k-space-4)",
               display: "flex",
+              flexWrap: "wrap",
               gap: "var(--k-space-4)",
               alignItems: "center",
               // The 2px gradient top border is permitted only on the active
@@ -327,58 +464,113 @@ export default function OperationsPage() {
             {/* One line each, so the header stays one ring tall at 1280x720.
                 It wrapped to 156px, a fifth of the projector's height. The
                 pill sits on the meta line to give the title the width. */}
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ flex: 1, minWidth: 180 }}>
               <h1 title={title} style={ONE_LINE}>
-                {selected?.fault_class ? (
+                {inspected?.fault_class ? (
                   <>
-                    <span className="k-mono">{selected.fault_class}</span>{" "}
-                    {faultName(selected.fault_class, selected.fault_name)}
+                    <span className="k-mono">{inspected.fault_class}</span>{" "}
+                    {faultName(inspected.fault_class, inspected.fault_name)}
                   </>
                 ) : (
                   title
                 )}
               </h1>
-              {selected ? (
+              {inspected ? (
                 <div
                   style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}
                 >
-                  <StatePill status={selected.status} />
+                  <StatePill status={inspected.status} />
                   <p className="k-mono-sm k-faint" title={meta} style={{ ...ONE_LINE, margin: 0 }}>
                     {meta}
                   </p>
                 </div>
               ) : (
                 <p className="k-mono-sm k-faint" style={{ margin: "4px 0 0" }}>
-                  Inject F06, then start a run to watch the loop
+                  {appFilter !== ALL_APPS && filteredIncidents.length === 0
+                    ? `No incidents for ${projectLabelFor(appFilter)} in this view`
+                    : "Inject F06, then start a run to watch the loop"}
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => void run()}
-              disabled={busy}
-              title={
-                busy
-                  ? "A loop run is already in flight. One writer at a time."
-                  : "Run one pass of detect, diagnose, validate, repair and verify"
-              }
+            <div
               style={{
-                minHeight: 40,
-                padding: "0 var(--k-space-4)",
-                borderRadius: "var(--k-radius-md)",
-                border: "none",
-                background: "var(--k-loop-gradient)",
-                color: "var(--k-text-inverse)",
-                fontWeight: 600,
-                display: "inline-flex",
+                display: "flex",
+                flexWrap: "wrap",
                 alignItems: "center",
-                gap: 8,
+                gap: "var(--k-space-2)",
               }}
             >
-              <Icon name={busy ? "pending" : "activity"} size={15} />
-              {busy ? "Running" : "Run loop"}
-            </button>
+              <label htmlFor="app-filter" className="k-sr-only">
+                Filter incidents by app
+              </label>
+              <select
+                id="app-filter"
+                aria-label="Filter incidents by app"
+                value={appFilter}
+                onChange={(e) => changeAppFilter(e.target.value)}
+                style={{
+                  minHeight: 40,
+                  padding: "0 var(--k-space-3)",
+                  borderRadius: "var(--k-radius-md)",
+                  border: "1px solid var(--k-border-strong)",
+                  background: "var(--k-surface-raised)",
+                  color: "var(--k-text)",
+                  font: "inherit",
+                  fontSize: 13,
+                }}
+              >
+                {appOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void run()}
+                disabled={busy}
+                title={
+                  busy
+                    ? "A loop run is already in flight. One writer at a time."
+                    : system?.project
+                      ? `Run one pass against configured target ${system.project}`
+                      : "Run one pass of detect, diagnose, validate, repair and verify"
+                }
+                style={{
+                  minHeight: 40,
+                  padding: "0 var(--k-space-4)",
+                  borderRadius: "var(--k-radius-md)",
+                  border: "none",
+                  background: "var(--k-loop-gradient)",
+                  color: "var(--k-text-inverse)",
+                  fontWeight: 600,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Icon name={busy ? "pending" : "activity"} size={15} />
+                {busy ? "Running" : "Run loop"}
+              </button>
+            </div>
           </header>
+
+          {viewingOtherApp && system && (
+            <p
+              className="k-sm k-muted"
+              style={{
+                margin: 0,
+                padding: "var(--k-space-2) var(--k-space-3)",
+                borderRadius: "var(--k-radius-md)",
+                border: "1px solid var(--k-border)",
+                background: "var(--k-surface-raised)",
+              }}
+            >
+              Viewing incidents for <strong>{projectLabelFor(appFilter)}</strong>.{" "}
+              Run loop, mode, and live health probes still target{" "}
+              <strong style={{ color: "var(--k-text)" }}>{system.project}</strong>.
+            </p>
+          )}
 
           {startError && (
             <p
@@ -410,23 +602,21 @@ export default function OperationsPage() {
             <Timeline events={scopedEvents} connected={connected} />
           </div>
 
-          <div className="k-scroll" style={{ maxHeight: 220 }}>
+          <div className="k-scroll k-stream-box">
             <IncidentStream
-              incidents={incidents.slice(0, STREAM_MAX)}
+              incidents={filteredIncidents}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              onSelect={(id) => {
+                explicitTargetRef.current = "";
+                setSelectedId(id);
+              }}
               events={events}
               loading={!loaded}
+              maxVisible={STREAM_MAX}
+              appFilter={appFilter}
+              loadedTotal={incidents.length}
+              onShowAllApps={() => changeAppFilter(ALL_APPS)}
             />
-            {incidents.length > STREAM_MAX && (
-              <p className="k-sm" style={{ margin: "var(--k-space-2) 0 0" }}>
-                <Link href="/history">Open the full history</Link>
-                <span className="k-faint">
-                  {" "}
-                  · the newest {STREAM_MAX} are listed here
-                </span>
-              </p>
-            )}
           </div>
         </main>
 
@@ -448,10 +638,7 @@ export default function OperationsPage() {
               selectedIncidentId={selectedId}
               checking={checkingNoticeId === notice.incidentId}
               focusOnMount={focusNoticeId === notice.incidentId}
-              onOpenIncident={(runId) => {
-                setSelectedId(runId);
-                refresh();
-              }}
+              onOpenIncident={(runId) => openLinkedIncident(runId)}
               onCheckStatus={(id) => void checkOutcomeStatus(id)}
               onDismiss={(id) =>
                 setDecisionNotices((prev) =>
@@ -460,10 +647,10 @@ export default function OperationsPage() {
               }
             />
           ))}
-          {selected?.awaiting_approval && (
+          {inspected?.awaiting_approval && (
             <ApprovalPanel
-              key={selected.incident_id}
-              incident={selected}
+              key={inspected.incident_id}
+              incident={inspected}
               onOutcome={recordOutcome}
               onDecided={() => {
                 refresh();
@@ -479,17 +666,17 @@ export default function OperationsPage() {
             onOpenChange={setOpenEvidence}
           />
           <DiagnosisCard
-            rca={selected?.rca ?? null}
+            rca={inspected?.rca ?? null}
             onCitationClick={setOpenEvidence}
           />
           <ActionPlan
-            action={selected?.action ?? null}
-            plannedAction={selected?.planned_action ?? null}
-            unwind={selected?.unwind ?? null}
+            action={inspected?.action ?? null}
+            plannedAction={inspected?.planned_action ?? null}
+            unwind={inspected?.unwind ?? null}
           />
           <VerificationStrip
-            verification={selected?.verification ?? null}
-            incident={selected}
+            verification={inspected?.verification ?? null}
+            incident={inspected}
           />
         </aside>
       </div>

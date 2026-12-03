@@ -16,7 +16,13 @@ import { usePolled } from "@/lib/live";
 
 const load = () => api.GET("/v1/auto-check");
 
-export function AutoCheckSwitch({ mode }: { mode: Mode }) {
+export function AutoCheckSwitch({
+  mode,
+  targetProject,
+}: {
+  mode: Mode;
+  targetProject?: string;
+}) {
   const { data, failed } = usePolled(load, 5_000);
   // The reply to a switch is shown until the next poll replaces it: the
   // poll is the truth, the reply is just newer for the next few seconds.
@@ -52,6 +58,11 @@ export function AutoCheckSwitch({ mode }: { mode: Mode }) {
   return (
     <section aria-labelledby="auto-check-heading" className="k-card">
       <h3 id="auto-check-heading">Automatic checks</h3>
+      {targetProject && (
+        <p className="k-xs k-faint" style={{ margin: "2px 0 0" }}>
+          Targets {targetProject}
+        </p>
+      )}
 
       <button
         type="button"
