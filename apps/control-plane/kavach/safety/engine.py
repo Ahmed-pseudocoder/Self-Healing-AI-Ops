@@ -30,7 +30,7 @@ from typing import Any
 
 from kavach.config import Mode
 from kavach.executor.base import HIGH, LOW, MEDIUM, ActionRegistry, RiskTier
-from kavach.safety.limits import BlastRadius, CircuitBreaker
+from kavach.safety.limits import AntiLoopGuard, BlastRadius, CircuitBreaker
 
 # Mutations that are never permitted, in any mode, for any project, however the
 # allow-list is configured. `FR-30`. Names match the manifest's vocabulary.
@@ -135,6 +135,8 @@ class ActionRequest:
     # through and the tier router then sent the same MEDIUM action to a sandbox
     # that does not exist until P7, so approving a repair healed nothing.
     operator_approved: str = ""
+    app_id: str = ""
+    promoted_by_kb: bool = False
 
 
 @dataclass
@@ -158,10 +160,12 @@ class SafetyEngine:
         registry: ActionRegistry,
         blast: BlastRadius | None = None,
         breaker: CircuitBreaker | None = None,
+        anti_loop: AntiLoopGuard | None = None,
     ) -> None:
         self.registry = registry
         self.blast = blast or BlastRadius()
         self.breaker = breaker or CircuitBreaker()
+        self.anti_loop = anti_loop or AntiLoopGuard()
 
     def risk_tier(self, action: str) -> RiskTier:
         """Deterministic, from the registry. Unknown actions are HIGH."""
@@ -281,9 +285,20 @@ class SafetyEngine:
             return deny("circuit_breaker", breaker_detail)
         ok("circuit_breaker", breaker_detail)
 
+        # --- 10b. anti-loop escalation
+        app_key = request.app_id or request.compose_project or request.service
+        loop_ok, loop_detail = self.anti_loop.check(app_key, request.action)
+        if not loop_ok:
+            return deny("anti_loop", loop_detail)
+        ok("anti_loop", loop_detail)
+
         # --- 11. mode policy. Last, because it routes rather than decides.
         decision.verdict = self._route(
-            policy.mode, tier, below_confidence, request.operator_approved
+            policy.mode,
+            tier,
+            below_confidence,
+            request.operator_approved,
+            promoted_by_kb=request.promoted_by_kb,
         )
         checks.append(Check(
             "mode_policy", True,
@@ -291,6 +306,7 @@ class SafetyEngine:
             + (" + below-threshold confidence" if below_confidence else "")
             + (f" + approved on {request.operator_approved}"
                if request.operator_approved else "")
+            + (" + promoted_by_kb" if request.promoted_by_kb else "")
             + f" -> {decision.verdict}"
         ))
         if decision.verdict is not Verdict.ALLOW_AUTO:
@@ -306,6 +322,7 @@ class SafetyEngine:
         tier: RiskTier,
         below_confidence: bool,
         approved: str = "",
+        promoted_by_kb: bool = False,
     ) -> Verdict:
         """Mode and tier to a verdict. `PRD.md` §5.4.
 
@@ -365,6 +382,8 @@ class SafetyEngine:
             return Verdict.REQUIRE_SANDBOX if tier == HIGH else Verdict.ALLOW_AUTO
         if below_confidence:
             return Verdict.REQUIRE_APPROVAL
+        if promoted_by_kb and tier != HIGH:
+            return Verdict.ALLOW_AUTO
         if mode == "APPROVAL":
             return Verdict.REQUIRE_APPROVAL
         # AUTONOMOUS
@@ -383,3 +402,5 @@ class SafetyEngine:
         """Count a real execution against both limits. After the act, not before."""
         self.blast.record(request.incident_id)
         self.breaker.record(request.service, request.fault_class)
+        app_key = request.app_id or request.compose_project or request.service
+        self.anti_loop.record_attempt(app_key, request.action, stabilized=False)

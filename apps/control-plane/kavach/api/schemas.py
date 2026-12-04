@@ -288,6 +288,9 @@ class IncidentSummary(BaseModel):
     service: str | None = None
     diagnosed_by: str = ""
     outcome: str = ""
+    app_id: str = ""
+    resolution_status: str = ""
+    applied_fix: str = ""
 
 
 class SafetyCheckOut(BaseModel):
@@ -445,6 +448,47 @@ class RejectRequest(BaseModel):
     # Required, and non-empty: a rejection without a reason teaches nobody
     # anything, and the knowledge base is built from exactly these.
     reason: str = Field(min_length=3, max_length=2000)
+
+
+class FeedbackRequest(BaseModel):
+    """Human override feedback: records a verified manual fix as a high-priority runbook."""
+
+    rejected_ai_fix: bool = True
+    manual_fix: str = Field(min_length=1, max_length=256)
+    root_cause: str = Field(default="", max_length=2000)
+    error_signature: str = Field(default="", max_length=1000)
+    notes: str = Field(default="", max_length=2000)
+    app_id: str | None = None
+
+
+class RunbookOut(BaseModel):
+    id: str
+    app_id: str
+    incident_id: str = ""
+    fault_class: str = ""
+    error_signature: str = ""
+    root_cause: str = ""
+    winning_fix: str = ""
+    fix_params: dict[str, Any] = Field(default_factory=dict)
+    source: str = "auto"
+    priority: int = 1
+    success_count: int = 1
+    failure_count: int = 0
+    consecutive_successes: int = 1
+    consecutive_failures: int = 0
+    confidence_score: float = 0.0
+    quarantined: bool = False
+    promoted: bool = False
+    notes: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+    similarity: float | None = None
+    rank_score: float | None = None
+
+
+class KnowledgeBaseOut(BaseModel):
+    items: list[RunbookOut]
+    total: int
 
 
 class FleetMetrics(BaseModel):

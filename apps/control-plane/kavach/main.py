@@ -23,6 +23,11 @@ from pydantic import BaseModel
 
 from kavach import __version__, telemetry
 from kavach.api.events import bus
+from kavach.api.routes import (
+    delete_knowledge_base_entry,
+    list_knowledge_base,
+    submit_feedback,
+)
 from kavach.api.routes import router as console_router
 from kavach.api.runner import LoopRunner
 from kavach.config import Mode, Settings, get_settings
@@ -145,7 +150,7 @@ def create_app() -> FastAPI:
             # permitted origin use the method its own generated client was
             # built against. `tests/test_cors_methods.py` pins this list
             # against the methods the console actually calls.
-            allow_methods=["GET", "POST", "PUT"],
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
             allow_headers=["content-type"],
         )
 
@@ -172,6 +177,28 @@ def create_app() -> FastAPI:
         return Response(content=body, media_type=content_type)
 
     app.include_router(console_router)
+    # Root-level aliases matching the unprefixed route contract while keeping
+    # `/v1/*` as the canonical OpenAPI-documented surface for `make gen-client`.
+    app.add_api_route(
+        "/incidents/{incident_id}/feedback",
+        submit_feedback,
+        methods=["POST"],
+        status_code=201,
+        include_in_schema=False,
+    )
+    app.add_api_route(
+        "/knowledge-base",
+        list_knowledge_base,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+    app.add_api_route(
+        "/knowledge-base/{runbook_id}",
+        delete_knowledge_base_entry,
+        methods=["DELETE"],
+        status_code=204,
+        include_in_schema=False,
+    )
     # Last, so the instrumentor sees every route. A collector that is
     # down or absent returns False and changes nothing else.
     tracing_on = telemetry.setup_tracing(app, settings)

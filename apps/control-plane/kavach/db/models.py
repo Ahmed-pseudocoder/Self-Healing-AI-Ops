@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -144,3 +144,53 @@ class LoopEvent(Base):
     stage: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(16))
     message: Mapped[str] = mapped_column(Text, default="")
+
+
+class KnowledgeRunbook(Base):
+    """Learned remediation runbooks with confidence scoring and embeddings."""
+
+    __tablename__ = "knowledge_runbooks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(128), index=True)
+    incident_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    fault_class: Mapped[str] = mapped_column(String(32), default="", index=True)
+    error_signature: Mapped[str] = mapped_column(Text, default="")
+    root_cause: Mapped[str] = mapped_column(Text, default="")
+    winning_fix: Mapped[str] = mapped_column(String(128), default="")
+    fix_params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    source: Mapped[str] = mapped_column(String(32), default="auto")
+    priority: Mapped[int] = mapped_column(Integer, default=1)
+    success_count: Mapped[int] = mapped_column(Integer, default=1)
+    failure_count: Mapped[int] = mapped_column(Integer, default=0)
+    consecutive_successes: Mapped[int] = mapped_column(Integer, default=1)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    quarantined: Mapped[bool] = mapped_column(Boolean, default=False)
+    promoted: Mapped[bool] = mapped_column(Boolean, default=False)
+    embedding: Mapped[list[float]] = mapped_column(JSONB, default=list)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+
+class AdaptiveBaseline(Base):
+    """Rolling per-app_id health, latency, and error-rate baseline statistics."""
+
+    __tablename__ = "adaptive_baselines"
+
+    app_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    sample_count: Mapped[int] = mapped_column(Integer, default=0)
+    latency_mean: Mapped[float] = mapped_column(Float, default=0.0)
+    latency_m2: Mapped[float] = mapped_column(Float, default=0.0)
+    latency_ewma: Mapped[float] = mapped_column(Float, default=0.0)
+    error_rate_mean: Mapped[float] = mapped_column(Float, default=0.0)
+    error_rate_m2: Mapped[float] = mapped_column(Float, default=0.0)
+    error_rate_ewma: Mapped[float] = mapped_column(Float, default=0.0)
+    health_score_mean: Mapped[float] = mapped_column(Float, default=1.0)
+    health_score_m2: Mapped[float] = mapped_column(Float, default=0.0)
+    health_score_ewma: Mapped[float] = mapped_column(Float, default=1.0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )

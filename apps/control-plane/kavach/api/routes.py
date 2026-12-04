@@ -33,6 +33,7 @@ from kavach.api import alerts as alert_rules
 from kavach.api import schemas as s
 from kavach.api.events import bus
 from kavach.api.runner import (
+    IncidentNotFoundError,
     LoopBusyError,
     LoopRunner,
     NoBaselineError,
@@ -167,6 +168,9 @@ def incident_out(inc: loop.Incident, parked: bool = False) -> s.IncidentOut:
         corpus_before=s.CorpusOut.model_validate(before) if before else None,
         corpus_after=s.CorpusOut.model_validate(after) if after else None,
         corpus_unchanged=(before == after) if (before and after) else None,
+        app_id=inc.app_id,
+        resolution_status=inc.resolution_status,
+        applied_fix=inc.applied_fix,
     )
 
 
@@ -176,6 +180,8 @@ def incident_summary(inc: loop.Incident) -> s.IncidentSummary:
         detected_at=inc.detected_at, resolved_at=inc.resolved_at,
         fault_class=inc.fault_class, fault_name=inc.fault_name,
         service=inc.service, diagnosed_by=inc.diagnosed_by, outcome=inc.outcome,
+        app_id=inc.app_id, resolution_status=inc.resolution_status,
+        applied_fix=inc.applied_fix,
     )
 
 
@@ -588,6 +594,78 @@ async def reject(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+# --- self-learning feedback & knowledge base --------------------------------
+
+
+@router.post("/incidents/{incident_id}/feedback", response_model=s.RunbookOut, status_code=201)
+async def submit_feedback(
+    incident_id: str,
+    body: s.FeedbackRequest,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> s.RunbookOut:
+    """Record a human override and store the verified manual fix as a high-priority runbook."""
+    try:
+        rb = runner.submit_feedback(
+            incident_id,
+            rejected_ai_fix=body.rejected_ai_fix,
+            manual_fix=body.manual_fix,
+            root_cause=body.root_cause,
+            error_signature=body.error_signature,
+            notes=body.notes,
+            app_id=body.app_id,
+        )
+    except IncidentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"no incident {incident_id}") from exc
+    return s.RunbookOut.model_validate(rb.to_dict())
+
+
+@router.get("/knowledge-base", response_model=s.KnowledgeBaseOut)
+async def list_knowledge_base(
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+    app_id: str | None = None,
+    query: str | None = None,
+    include_quarantined: bool = True,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+) -> s.KnowledgeBaseOut:
+    """Inspect learned runbooks, optionally ranked by RAG similarity to `query`."""
+    if query:
+        scored = runner.kb.search(
+            query,
+            app_id=app_id,
+            top_k=limit,
+            include_quarantined=include_quarantined,
+        )
+        items = [
+            s.RunbookOut.model_validate({
+                **item.runbook.to_dict(),
+                "similarity": item.similarity,
+                "rank_score": item.rank_score,
+            })
+            for item in scored
+        ]
+    else:
+        items = [
+            s.RunbookOut.model_validate(rb.to_dict())
+            for rb in runner.kb.list_runbooks(
+                app_id=app_id,
+                include_quarantined=include_quarantined,
+                limit=limit,
+            )
+        ]
+    return s.KnowledgeBaseOut(items=items, total=len(items))
+
+
+@router.delete("/knowledge-base/{runbook_id}", status_code=204)
+async def delete_knowledge_base_entry(
+    runbook_id: str,
+    runner: Annotated[LoopRunner, Depends(get_runner)],
+) -> None:
+    """Prune a learned runbook from the knowledge base."""
+    if not runner.kb.delete(runbook_id):
+        raise HTTPException(status_code=404, detail=f"no runbook {runbook_id}")
+    runner.audit.append("knowledge_base_prune", actor="operator", runbook_id=runbook_id)
 
 
 @router.get("/metrics", response_model=s.FleetMetrics)

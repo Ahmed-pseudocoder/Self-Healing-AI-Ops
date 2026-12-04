@@ -200,9 +200,26 @@ class Incident:
     def resolved(self) -> bool:
         return self.status is IncidentStatus.RESOLVED
 
+    @property
+    def app_id(self) -> str:
+        return self.project
+
+    @property
+    def resolution_status(self) -> str:
+        return str(self.status)
+
+    @property
+    def applied_fix(self) -> str:
+        if self.action.get("executed") or self.resolved:
+            return str(self.action.get("action") or self.planned_action or "")
+        return ""
+
     def to_dict(self) -> dict[str, Any]:
         d = dict(self.__dict__)
         d["status"] = str(self.status)  # lifecycle-ok: serialisation, not a move
+        d["app_id"] = self.app_id
+        d["resolution_status"] = self.resolution_status
+        d["applied_fix"] = self.applied_fix
         return d
 
     @classmethod
@@ -342,6 +359,8 @@ def run_once(
     approved: ApprovedPlan | None = None,
     repair_values: dict[str, Any] | None = None,
     baseline: dict[str, Any] | None = None,
+    is_promoted: Callable[[str, str, str], bool] | None = None,
+    on_resolved: Callable[[Incident], None] | None = None,
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -653,6 +672,12 @@ def run_once(
             confidence=diagnosis.get("confidence"),
             diagnosis_class=str(diagnosis.get("fault_class") or ""),
             operator_approved="" if mismatch else approved_from,
+            app_id=project,
+            promoted_by_kb=(
+                bool(is_promoted(project, inc.fault_class or "", action.name))
+                if is_promoted is not None
+                else False
+            ),
         )
         decision: Decision = safety.permit(request, policy)
         inc.decision = decision.to_dict()
@@ -775,7 +800,8 @@ def run_once(
         safety.record_execution(
             ActionRequest(action=action.name, incident_id=inc.incident_id,
                           service=inc.service or "",
-                          fault_class=inc.fault_class or "")
+                          fault_class=inc.fault_class or "",
+                          app_id=project)
         )
     inc.action = action.to_dict()
     if audit:
@@ -852,4 +878,7 @@ def run_once(
         f"resolved: {action.name} applied {inverse} -> {requested}"
         if requested else f"resolved: {action.name} applied"
     )
+    if on_resolved is not None:
+        with contextlib.suppress(Exception):
+            on_resolved(inc)
     return inc

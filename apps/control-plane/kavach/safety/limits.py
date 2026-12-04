@@ -36,6 +36,8 @@ class Limits:
     incidents_per_hour: int = 5
     heals_per_pair: int = 3
     breaker_window: timedelta = field(default=timedelta(minutes=30))
+    anti_loop_repeats: int = 3
+    anti_loop_window: timedelta = field(default=timedelta(minutes=30))
 
 
 class BlastRadius:
@@ -137,3 +139,72 @@ class CircuitBreaker:
     def state(self) -> dict[str, int]:
         with self._lock:
             return {f"{s}/{f}": len(t) for (s, f), t in self._heals.items()}
+
+
+class AntiLoopGuard:
+    """Detects when the same fix keeps repeating on the same `app_id` without stabilizing."""
+
+    def __init__(self, limits: Limits | None = None) -> None:
+        self.limits = limits or Limits()
+        self._attempts: dict[tuple[str, str], deque[datetime]] = {}
+        self._lock = threading.Lock()
+
+    def _window(self, key: tuple[str, str], now: datetime) -> deque[datetime]:
+        times = self._attempts.setdefault(key, deque())
+        cutoff = now - self.limits.anti_loop_window
+        while times and times[0] < cutoff:
+            times.popleft()
+        return times
+
+    def check(
+        self, app_id: str, action: str, now: datetime | None = None
+    ) -> tuple[bool, str]:
+        now = now or datetime.now(UTC)
+        key = (app_id or "?", action or "?")
+        with self._lock:
+            times = self._window(key, now)
+            if len(times) >= self.limits.anti_loop_repeats:
+                minutes = int(self.limits.anti_loop_window.total_seconds() // 60)
+                return False, (
+                    f"anti-loop escalation for {key[1]} on {key[0]}: "
+                    f"{len(times)} repeated attempts in {minutes} min without "
+                    f"stabilizing (limit {self.limits.anti_loop_repeats}); "
+                    f"stopping loop and escalating"
+                )
+            return True, (
+                f"{len(times)}/{self.limits.anti_loop_repeats} unstabilized "
+                f"attempts for {key[1]} on {key[0]} in window"
+            )
+
+    def record_attempt(
+        self,
+        app_id: str,
+        action: str,
+        *,
+        stabilized: bool = False,
+        now: datetime | None = None,
+    ) -> None:
+        """Record an execution. Unstabilized attempts count toward the loop limit."""
+        now = now or datetime.now(UTC)
+        key = (app_id or "?", action or "?")
+        with self._lock:
+            times = self._window(key, now)
+            if stabilized:
+                # Even a "resolved" fix that keeps needing to re-run is tracked if it
+                # recurs, but we only escalate if it repeats without stabilizing.
+                # Calling `mark_stabilized(app_id)` on healthy NO_FAULT clears it.
+                times.append(now)
+            else:
+                times.append(now)
+
+    def mark_stabilized(self, app_id: str) -> None:
+        """Clear loop counters for `app_id` once the application stabilizes."""
+        target = app_id or "?"
+        with self._lock:
+            keys = [k for k in self._attempts if k[0] == target]
+            for k in keys:
+                self._attempts.pop(k, None)
+
+    def state(self) -> dict[str, int]:
+        with self._lock:
+            return {f"{a}/{act}": len(t) for (a, act), t in self._attempts.items()}
