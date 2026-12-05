@@ -190,14 +190,17 @@ export function usePolled<T>(
   useEffect(() => {
     let cancelled = false;
     let requestSeq = 0;
+    let currentPending = false;
     setLoading(true);
     const run = (): void => {
       const seq = ++requestSeq;
+      currentPending = true;
       // Two handlers: `api.GET` REJECTS when the server is down (see
       // useLoadUntilReady below for the bug that taught this). Only the latest
       // issued request may commit so overlapping polls cannot undo recovery.
       fetcher().then(
         (r) => {
+          if (seq === requestSeq) currentPending = false;
           if (cancelled || seq !== requestSeq) return;
           setLoading(false);
           if (r.data !== undefined) {
@@ -209,6 +212,7 @@ export function usePolled<T>(
           }
         },
         () => {
+          if (seq === requestSeq) currentPending = false;
           if (cancelled || seq !== requestSeq) return;
           setLoading(false);
           setFailed(true);
@@ -217,9 +221,12 @@ export function usePolled<T>(
     };
     runRef.current = run;
     run();
-    const timer = setInterval(run, everyMs);
+    const timer = setInterval(() => {
+      if (!currentPending) run();
+    }, everyMs);
     return () => {
       cancelled = true;
+      runRef.current = () => {};
       clearInterval(timer);
     };
   }, [fetcher, everyMs]);

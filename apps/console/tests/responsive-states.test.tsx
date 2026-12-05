@@ -398,4 +398,56 @@ describe("phase 5 data states, retained readings, and in-place recovery", () => 
       pending[4]!.resolve({ data: ["after-unmount"], error: undefined });
     });
   });
+
+  it("skips automatic interval ticks while a 6s request is pending on a 5s interval and resumes polling afterward", async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const fetcher = vi.fn(() => {
+        const callNum = ++calls;
+        return new Promise<{ data?: string[]; error?: unknown }>((resolve) => {
+          setTimeout(() => {
+            resolve({ data: [`poll-${callNum}`], error: undefined });
+          }, 6_000);
+        });
+      });
+
+      const { result, unmount } = renderHook(() => usePolled(fetcher, 5_000));
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(result.current.loading).toBe(true);
+      expect(result.current.data).toBeNull();
+
+      // At 5s the initial 6s request is still pending: interval tick must skip.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(result.current.loading).toBe(true);
+
+      // At 6s the slow response arrives: data becomes visible immediately.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(result.current.loading).toBe(false);
+      expect(result.current.failed).toBe(false);
+      expect(result.current.data).toEqual(["poll-1"]);
+
+      // At 10s (4s later) the next interval tick fires now that nothing is pending.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      expect(result.current.data).toEqual(["poll-2"]);
+      expect(result.current.failed).toBe(false);
+
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
