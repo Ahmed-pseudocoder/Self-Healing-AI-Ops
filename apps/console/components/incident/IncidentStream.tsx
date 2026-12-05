@@ -348,23 +348,26 @@ export function IncidentStream({
           )}
         </div>
       ) : incidents.length === 0 ? (
-        <>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-2)" }}>
+          <h3 className="k-sm" style={{ margin: 0 }}>
+            Active incidents (0)
+          </h3>
           {/* Decoration only (§7.12 A): the sentence carries the meaning. */}
           <pre
             aria-hidden="true"
             className="k-ascii-art"
-            style={{ marginBottom: "var(--k-space-3)" }}
+            style={{ marginBottom: "var(--k-space-1)" }}
           >
             {ICOSAHEDRON}
           </pre>
           <p className="k-sm k-muted" style={{ margin: 0 }}>
             No incidents. Kavach is watching one project and has run no loop yet.
           </p>
-        </>
+        </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}>
           <div>
-            <h3 className="k-xs k-muted" style={{ margin: "0 0 var(--k-space-2)" }}>
+            <h3 className="k-sm" style={{ margin: "0 0 var(--k-space-2)" }}>
               Active incidents ({active.length}
               {awaitingCount > 0 ? ` · ${awaitingCount} awaiting approval` : ""})
             </h3>

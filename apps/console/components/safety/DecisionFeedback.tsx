@@ -96,6 +96,7 @@ export function DecisionFeedback({
   selectedIncidentId,
   checking = false,
   focusOnMount = false,
+  suppressLive = false,
   onOpenIncident,
   onCheckStatus,
   onDismiss,
@@ -104,14 +105,25 @@ export function DecisionFeedback({
   selectedIncidentId?: string;
   checking?: boolean;
   focusOnMount?: boolean;
+  suppressLive?: boolean;
   onOpenIncident?: (incidentId: string) => void;
   onCheckStatus?: (incidentId: string) => void;
   onDismiss?: (incidentId: string) => void;
 }) {
   const cardRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (focusOnMount) cardRef.current?.focus();
-  }, [focusOnMount]);
+    if (!focusOnMount) return;
+    if (selectedIncidentId && selectedIncidentId !== outcome.incidentId) return;
+    const active = document.activeElement;
+    const insideSamePanel =
+      active instanceof Element &&
+      Boolean(active.closest(`[data-approval-panel-for="${outcome.incidentId}"]`));
+    const lostToDocument =
+      !active || active === document.body || active === document.documentElement;
+    if (lostToDocument || insideSamePanel) {
+      cardRef.current?.focus();
+    }
+  }, [focusOnMount, selectedIncidentId, outcome.incidentId]);
 
   const tone = toneFor(outcome);
   const forOtherIncident =
@@ -148,7 +160,7 @@ export function DecisionFeedback({
       ref={cardRef}
       tabIndex={-1}
       role={isAlert ? "alert" : "status"}
-      aria-live={isAlert ? "assertive" : "polite"}
+      aria-live={isAlert ? "assertive" : suppressLive ? "off" : "polite"}
       aria-label={`Decision update for ${outcome.incidentId}`}
       className="k-card"
       style={{

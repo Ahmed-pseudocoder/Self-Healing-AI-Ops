@@ -73,7 +73,12 @@ export function VerificationStrip({
         minWidth: 0,
       }}
     >
-      <h3 id="verification-heading">Verification</h3>
+      <div>
+        <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+          Step 5 · Outcome &amp; verification
+        </p>
+        <h3 id="verification-heading">Verification</h3>
+      </div>
 
       {terminalWithoutVerification ? (
         <p className="k-sm k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
@@ -301,27 +306,33 @@ export function VerificationStrip({
       )}
 
       {incident && (
-        <p
-          className="k-sm"
+        <div
           style={{
-            margin: 0,
             paddingTop: "var(--k-space-2)",
             borderTop: "1px solid var(--k-border-subtle)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
           }}
         >
-          <span className="k-faint">Final state </span>
-          {/* Sentence case (§3.2): "Resolved", never "RESOLVED". */}
-          <strong>{sentence(incident.status)}</strong>
-          {incident.outcome ? (
-            <span className="k-muted"> · {incident.outcome}</span>
-          ) : null}
-          {incident.escalation_reason ? (
-            <span style={{ color: "var(--k-risk-high)" }}>
-              {" "}
-              · {incident.escalation_reason}
-            </span>
-          ) : null}
-        </p>
+          <h4 className="k-xs k-faint" style={{ margin: 0, fontWeight: 500 }}>
+            Outcome
+          </h4>
+          <p className="k-sm" style={{ margin: 0, overflowWrap: "anywhere" }}>
+            <span className="k-faint">Final state </span>
+            {/* Sentence case (§3.2): "Resolved", never "RESOLVED". */}
+            <strong>{sentence(incident.status)}</strong>
+            {incident.outcome ? (
+              <span className="k-muted"> · {incident.outcome}</span>
+            ) : null}
+            {incident.escalation_reason ? (
+              <span style={{ color: "var(--k-risk-high)" }}>
+                {" "}
+                · {incident.escalation_reason}
+              </span>
+            ) : null}
+          </p>
+        </div>
       )}
     </section>
   );

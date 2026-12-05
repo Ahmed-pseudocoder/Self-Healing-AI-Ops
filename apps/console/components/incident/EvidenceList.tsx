@@ -153,13 +153,16 @@ export function EvidenceList({
 
   return (
     <section aria-labelledby="evidence-heading" style={{ minWidth: 0 }}>
+      <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+        Step 2 · Retrieval &amp; system evidence
+      </p>
       <header
         style={{
           display: "flex",
           alignItems: "baseline",
           justifyContent: "space-between",
           gap: "var(--k-space-2)",
-          marginBottom: "var(--k-space-2)",
+          marginBottom: "var(--k-space-1)",
         }}
       >
         <h3 id="evidence-heading">Evidence ({items.length})</h3>
@@ -182,6 +185,12 @@ export function EvidenceList({
           </button>
         )}
       </header>
+      {(items.length > 0 || hasRca) && (
+        <p className="k-xs k-faint" style={{ margin: "0 0 var(--k-space-2)", overflowWrap: "anywhere" }}>
+          Supplied via <span className="k-mono-sm">/v1/incidents</span> telemetry/config/log frames
+          (retrieved passage text is not exposed by the backend API).
+        </p>
+      )}
 
       {items.length === 0 ? (
         <p className="k-sm k-muted" style={{ margin: 0 }}>

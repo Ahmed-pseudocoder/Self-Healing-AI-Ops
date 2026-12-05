@@ -419,4 +419,47 @@ describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () =>
       within(inspector).getByRole("button", { name: /^EV-M01/ }),
     ).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("presents clear symptom -> retrieval evidence -> diagnosis -> suggested fix -> outcome & automatic rollback steps and honest API limitations", () => {
+    const rolledBack: Incident = {
+      ...fx.resolvedIncident,
+      status: "ESCALATED",
+      outcome: "NOT resolved - repair executed, verification failed, prior state restored and verified",
+      action: { ...fx.resolvedIncident.action!, executed: true, reverted: true },
+      unwind: { attempted: 1, restored: 1, clean: true, failures: [] },
+      verification: { ...fx.resolvedIncident.verification!, passed: false, quality_ok: false },
+    };
+
+    render(
+      <>
+        <SymptomCard incident={rolledBack} detection={rolledBack.detection ?? null} />
+        <DiagnosisCard rca={rolledBack.rca ?? null} onCitationClick={() => {}} />
+        <ActionPlan
+          action={rolledBack.action ?? null}
+          plannedAction={rolledBack.planned_action ?? null}
+          unwind={rolledBack.unwind ?? null}
+          decision={rolledBack.decision ?? null}
+          status={rolledBack.status}
+        />
+        <VerificationStrip
+          verification={rolledBack.verification ?? null}
+          incident={rolledBack}
+        />
+      </>,
+    );
+
+    expect(screen.getByText("Observed symptom")).toBeInTheDocument();
+    expect(screen.getByText("Step 3 · Diagnosis")).toBeInTheDocument();
+    expect(screen.getByText("Root-cause analysis (RCA)")).toBeInTheDocument();
+    expect(screen.getByText("Step 4 · Suggested fix & repair plan")).toBeInTheDocument();
+    expect(screen.getByText("Step 5 · Outcome & verification")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Outcome" })).toBeInTheDocument();
+    expect(screen.getByText("Automatic rollback confirmed")).toBeInTheDocument();
+    expect(
+      screen.getByText("1 of 1 action(s) inverted and verified against the pre-state witness."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/manual operator-triggered rollback is not exposed by the API/i),
+    ).toBeInTheDocument();
+  });
 });

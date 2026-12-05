@@ -148,17 +148,22 @@ export function ActionPlan({
           minWidth: 0,
         }}
       >
-        <header
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "var(--k-space-2)",
-          }}
-        >
-          <h3>Repair</h3>
-          {decision?.risk_tier && <RiskBadge tier={decision.risk_tier} />}
-        </header>
+        <div>
+          <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+            Step 4 · Suggested fix
+          </p>
+          <header
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "var(--k-space-2)",
+            }}
+          >
+            <h3>Repair</h3>
+            {decision?.risk_tier && <RiskBadge tier={decision.risk_tier} />}
+          </header>
+        </div>
         {decision && <GateDecisionBlock decision={decision} />}
         <p className="k-sm k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
           {isDenied
@@ -246,19 +251,24 @@ export function ActionPlan({
         minWidth: 0,
       }}
     >
-      <header
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "var(--k-space-2)",
-        }}
-      >
-        <h3 className="k-mono" style={{ overflowWrap: "anywhere" }}>
-          {action.action}
-        </h3>
-        <RiskBadge tier={action.risk_tier} />
-      </header>
+      <div>
+        <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+          Step 4 · Suggested fix &amp; repair plan
+        </p>
+        <header
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "var(--k-space-2)",
+          }}
+        >
+          <h3 className="k-mono" style={{ overflowWrap: "anywhere" }}>
+            {action.action}
+          </h3>
+          <RiskBadge tier={action.risk_tier} />
+        </header>
+      </div>
 
       {decision && <GateDecisionBlock decision={decision} />}
 
@@ -311,6 +321,9 @@ export function ActionPlan({
           {executionSummary.label}
           {action.error ? ` · ${action.error}` : ""}
         </span>
+      </p>
+      <p className="k-xs k-faint" style={{ margin: 0, overflowWrap: "anywhere" }}>
+        Rollback is automatic on verification failure; manual operator-triggered rollback is not exposed by the API.
       </p>
     </div>
   );

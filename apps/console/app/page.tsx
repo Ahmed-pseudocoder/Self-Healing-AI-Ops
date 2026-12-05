@@ -28,9 +28,11 @@ import { Timeline } from "@/components/incident/Timeline";
 import { VerificationStrip } from "@/components/incident/VerificationStrip";
 import { ApprovalPanel } from "@/components/safety/ApprovalPanel";
 import { AutoCheckSwitch } from "@/components/safety/AutoCheckSwitch";
+import { RecentLogsPreview } from "@/components/logs/RecentLogsPreview";
 import { DecisionFeedback, type DecisionOutcome } from "@/components/safety/DecisionFeedback";
 import { ModeSwitch } from "@/components/safety/ModeSwitch";
 import { SystemHealth } from "@/components/safety/SystemHealth";
+import { DecisionToast, type DecisionToastNotice } from "@/components/ui/DecisionToast";
 import { Icon } from "@/components/ui/Icon";
 import { Rail } from "@/components/ui/Rail";
 import { StatePill, sentence } from "@/components/ui/pills";
@@ -48,6 +50,7 @@ import {
   mergeEvents,
   useEvents,
   useIncidents,
+  usePolled,
   useSafetyState,
   useStoredEvents,
   useSystem,
@@ -56,6 +59,7 @@ import {
 // The newest few. Everything else is on the History page (ADR 0029): the
 // full table used to sit under this list, 3654px down a 210px box.
 const STREAM_MAX = 8;
+const loadRecentLogs = () => api.GET("/v1/logs", { params: { query: { limit: 10 } } });
 
 type StoredDecisionNotice = {
   outcome: DecisionOutcome;
@@ -79,6 +83,7 @@ export default function OperationsPage() {
     refresh: refreshSystem,
   } = useSystem();
   const { mode, metrics, setMode, refresh: refreshSafety } = useSafetyState();
+  const logsQuery = usePolled(loadRecentLogs, 5_000);
   const { events, connected } = useEvents();
   const [appFilter, setAppFilter] = useState(ALL_APPS);
   const [selectedId, setSelectedId] = useState("");
@@ -96,8 +101,10 @@ export default function OperationsPage() {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
   const [decisionNotices, setDecisionNotices] = useState<StoredDecisionNotice[]>([]);
+  const [activeToast, setActiveToast] = useState<DecisionToastNotice | null>(null);
   const [focusNoticeId, setFocusNoticeId] = useState("");
   const [checkingNoticeId, setCheckingNoticeId] = useState("");
+  const dismissToast = useCallback(() => setActiveToast(null), []);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   // Explicit deep-link / follow-up run target bypasses active app filter by
@@ -211,6 +218,7 @@ export default function OperationsPage() {
       refresh();
       refreshSystem();
       refreshSafety();
+      logsQuery.refresh();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastSeq]);
@@ -320,6 +328,20 @@ export default function OperationsPage() {
       outcome.incidentId === selectedIdRef.current;
     if (isTerminal && outcome.incidentId === selectedIdRef.current) {
       setFocusNoticeId(outcome.incidentId);
+    }
+    if (outcome.kind === "approved") {
+      setActiveToast({
+        id: `${outcome.incidentId}-${outcome.runId}`,
+        incidentId: outcome.incidentId,
+        kind: "approved",
+        runId: outcome.runId,
+      });
+    } else if (outcome.kind === "rejected") {
+      setActiveToast({
+        id: `${outcome.incidentId}-rejected`,
+        incidentId: outcome.incidentId,
+        kind: "rejected",
+      });
     }
     setDecisionNotices((prev) => {
       const existing = prev.find((item) => item.outcome.incidentId === outcome.incidentId);
@@ -497,7 +519,7 @@ export default function OperationsPage() {
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: "var(--k-space-4)",
+            gap: "var(--k-space-3)",
             minWidth: 0,
             minHeight: 0,
           }}
@@ -505,10 +527,10 @@ export default function OperationsPage() {
           <header
             className="k-panel"
             style={{
-              padding: "var(--k-space-4)",
+              padding: "var(--k-space-3) var(--k-space-4)",
               display: "flex",
               flexWrap: "wrap",
-              gap: "var(--k-space-4)",
+              gap: "var(--k-space-3)",
               alignItems: "center",
               // The 2px gradient top border is permitted only on the active
               // incident panel (§2.4).
@@ -524,7 +546,7 @@ export default function OperationsPage() {
               reached={ring.reached}
               failed={ring.failed}
               inFlight={ring.inFlight && busy}
-              size={72}
+              size={60}
             />
             {/* One line each, so the header stays one ring tall at 1280x720.
                 It wrapped to 156px, a fifth of the projector's height. The
@@ -658,11 +680,11 @@ export default function OperationsPage() {
           <div
             className="k-panel"
             style={{
-              padding: "var(--k-space-4)",
+              padding: "var(--k-space-3) var(--k-space-4)",
               display: "flex",
               flexDirection: "column",
-              minHeight: 0,
-              flex: 1,
+              minHeight: 120,
+              flex: "1 1 130px",
             }}
           >
             <Timeline events={scopedEvents} connected={connected} />
@@ -686,6 +708,18 @@ export default function OperationsPage() {
               appFilter={appFilter}
               loadedTotal={incidents.length}
               onShowAllApps={() => changeAppFilter(ALL_APPS)}
+            />
+          </div>
+
+          <div className="k-panel k-scroll k-logs-box" style={{ padding: "var(--k-space-3)" }}>
+            <RecentLogsPreview
+              entries={logsQuery.data}
+              loading={logsQuery.loading}
+              failed={logsQuery.failed}
+              stale={logsQuery.stale}
+              lastReceivedAt={logsQuery.lastReceivedAt}
+              onRetry={logsQuery.refresh}
+              viewingOtherAppLabel={viewingOtherApp ? projectLabelFor(appFilter) : ""}
             />
           </div>
         </main>
@@ -742,6 +776,7 @@ export default function OperationsPage() {
               selectedIncidentId={selectedId}
               checking={checkingNoticeId === notice.incidentId}
               focusOnMount={focusNoticeId === notice.incidentId}
+              suppressLive={notice.kind === "approved" || notice.kind === "rejected"}
               onOpenIncident={(runId) => openLinkedIncident(runId)}
               onCheckStatus={(id) => void checkOutcomeStatus(id)}
               onDismiss={(id) =>
@@ -802,6 +837,12 @@ export default function OperationsPage() {
           )}
         </aside>
       </div>
+
+      <DecisionToast
+        toast={activeToast}
+        onOpenIncident={openLinkedIncident}
+        onDismiss={dismissToast}
+      />
     </div>
   );
 }

@@ -454,4 +454,127 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
       expect(screen.getByTitle(/INC-A-FOLLOWUP · backend/)).toBeInTheDocument(),
     );
   });
+
+  it("shows Live health, Active incidents, Recent operational logs headings and handles all log preview states with global scope labeling", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    try {
+      const list: IncidentSummary[] = [
+        makeSummary("INC-A-1", "simple-rag", "AWAITING_APPROVAL", "F06"),
+        makeSummary("INC-B-1", "checkout-rag", "RESOLVED", "F01"),
+      ];
+      let logMode: "pending" | "loaded" | "empty" | "fail" = "pending";
+      const sampleLogs = [
+        {
+          at: "2026-10-16T11:02:15.123+00:00",
+          level: "warning",
+          event: "approval_requested",
+          incident_id: "INC-A-1",
+          detail: "rollback_config waiting for operator",
+          exception: "",
+          logger: "kavach.loop",
+        },
+        {
+          at: "2026-10-16T11:02:10.000+00:00",
+          level: "info",
+          event: "detect_complete",
+          incident_id: "INC-A-1",
+          detail: "F06 retrieval_collapse",
+          exception: "",
+          logger: "kavach.detect",
+        },
+      ];
+      let resolvePendingLogs: (v: unknown) => void = () => {};
+
+      GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+        if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+        if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+        if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+        if (path === "/v1/auto-check") {
+          return Promise.resolve({
+            data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+            error: undefined,
+          });
+        }
+        if (path === "/v1/incidents") return Promise.resolve({ data: list, error: undefined });
+        if (path === "/v1/incidents/{incident_id}") {
+          const id = init?.params?.path?.incident_id;
+          return Promise.resolve({
+            data: makeDetail(id ?? "INC-A-1", id === "INC-B-1" ? "checkout-rag" : "simple-rag", id === "INC-B-1" ? "RESOLVED" : "AWAITING_APPROVAL"),
+            error: undefined,
+          });
+        }
+        if (path === "/v1/incidents/{incident_id}/events") {
+          return Promise.resolve({ data: [], error: undefined });
+        }
+        if (path === "/v1/logs") {
+          if (logMode === "pending") {
+            return new Promise((resolve) => {
+              resolvePendingLogs = resolve;
+            });
+          }
+          if (logMode === "fail") return Promise.reject(new TypeError("Failed to fetch"));
+          if (logMode === "empty") return Promise.resolve({ data: [], error: undefined });
+          return Promise.resolve({ data: sampleLogs, error: undefined });
+        }
+        return Promise.resolve({ data: undefined, error: undefined });
+      });
+
+      const view = render(<OperationsPage />);
+      expect(await screen.findByRole("heading", { name: "simple-rag" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Live health" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: /Active incidents/ })).toBeInTheDocument();
+      const logsSection = screen
+        .getByRole("heading", { name: "Recent operational logs" })
+        .closest("section")!;
+      expect(within(logsSection).getByText("Loading recent operational logs…")).toBeInTheDocument();
+      expect(within(logsSection).getByRole("link", { name: "Open all logs" })).toHaveAttribute("href", "/logs");
+
+      // Resolve initial logs -> timestamp, severity, and message render cleanly
+      logMode = "loaded";
+      await act(async () => {
+        resolvePendingLogs({ data: sampleLogs, error: undefined });
+      });
+      expect(await within(logsSection).findByText("11:02:15.123")).toBeInTheDocument();
+      expect(within(logsSection).getByText("warning")).toBeInTheDocument();
+      expect(within(logsSection).getByText(/approval_requested/)).toBeInTheDocument();
+
+      // Switch to checkout-rag -> global scope notice explains logs remain global
+      await user.selectOptions(screen.getByRole("combobox", { name: "Filter incidents by app" }), "checkout-rag");
+      expect(within(logsSection).getByText(/Global scope:/)).toHaveTextContent(
+        /not filtered to checkout-rag/,
+      );
+
+      // Refresh failure -> retains existing rows with RetainedNotice + Retry now recovers
+      logMode = "fail";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+      expect(await within(logsSection).findByText(/Retained reading · captured/)).toBeInTheDocument();
+      expect(within(logsSection).getByText("11:02:15.123")).toBeInTheDocument();
+
+      // Empty log buffer recovers cleanly via Retry now
+      logMode = "empty";
+      await user.click(within(logsSection).getByRole("button", { name: "Retry now" }));
+      expect(
+        await within(logsSection).findByText(/No operational logs recorded in the current global control-plane buffer/),
+      ).toBeInTheDocument();
+      view.unmount();
+
+      // Initial first-load failure shows error alert + working Retry now
+      logMode = "fail";
+      render(<OperationsPage />);
+      const logsSection2 = screen
+        .getByRole("heading", { name: "Recent operational logs" })
+        .closest("section")!;
+      expect(
+        await within(logsSection2).findByText(/Operational logs unavailable while the control plane is unreachable/),
+      ).toBeInTheDocument();
+      logMode = "loaded";
+      await user.click(within(logsSection2).getByRole("button", { name: "Retry now" }));
+      expect(await within(logsSection2).findByText(/approval_requested/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

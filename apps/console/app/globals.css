@@ -322,6 +322,7 @@ button:disabled {
   min-width: 0;
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr) 340px;
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--k-space-4);
   padding: var(--k-space-4);
   overflow: hidden;
@@ -349,7 +350,11 @@ button:disabled {
    every zone is still reachable, and nothing is hidden behind a control that
    does not exist yet. */
 .k-stream-box {
-  max-height: 260px;
+  max-height: 180px;
+}
+
+.k-logs-box {
+  max-height: 155px;
 }
 
 /* < 1024: stack the zones naturally without trapping nested scroll boxes. */
@@ -364,7 +369,8 @@ button:disabled {
   .k-zones > main {
     overflow-y: visible;
   }
-  .k-stream-box {
+  .k-stream-box,
+  .k-logs-box {
     max-height: none;
     overflow-y: visible;
   }

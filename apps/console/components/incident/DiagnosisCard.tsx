@@ -159,7 +159,7 @@ export function DiagnosisCard({
         {/* Named, because the heading below is the fault itself: with no
             label an operator looking for "the RCA" could not find it. */}
         <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
-          Root-cause analysis (RCA)
+          <span>Step 3 · Diagnosis</span> · <span>Root-cause analysis (RCA)</span>
         </p>
         <h3 style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
           <span className="k-mono">{diagnosis.fault_class}</span>

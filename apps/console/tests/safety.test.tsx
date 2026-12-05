@@ -910,6 +910,146 @@ describe("approval panel", () => {
     await waitFor(() => expect(rejStatus).toHaveFocus());
   });
 
+  it("shows accessible approval and rejection toasts without double announcements or focus theft across incident switches", async () => {
+    const user = userEvent.setup();
+    let awaitingA: Incident = { ...fx.awaitingIncident, incident_id: "INC-110233" };
+    const awaitingB: Incident = {
+      ...fx.awaitingIncident,
+      incident_id: "INC-220400",
+      fault_class: "F01",
+      fault_name: "endpoint_outage",
+      planned_action: "switch_llm_endpoint",
+      action: {
+        ...fx.awaitingIncident.action!,
+        incident_id: "INC-220400",
+        action: "switch_llm_endpoint",
+      },
+    };
+    const list: IncidentSummary[] = [
+      {
+        incident_id: "INC-110233",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: awaitingA.detected_at,
+        resolved_at: "",
+        fault_class: "F06",
+        fault_name: "retrieval_collapse",
+        service: "backend",
+        diagnosed_by: "llm_rca",
+        outcome: awaitingA.outcome,
+      },
+      {
+        incident_id: "INC-220400",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: "2026-10-16T12:04:00+00:00",
+        resolved_at: "",
+        fault_class: "F01",
+        fault_name: "endpoint_outage",
+        service: "backend",
+        diagnosed_by: "deterministic",
+        outcome: awaitingB.outcome,
+      },
+    ];
+
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/auto-check") {
+        return Promise.resolve({
+          data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents") return Promise.resolve({ data: list, error: undefined });
+      if (path === "/v1/incidents/{incident_id}") {
+        const id = init?.params?.path?.incident_id;
+        return Promise.resolve({ data: id === "INC-220400" ? awaitingB : awaitingA, error: undefined });
+      }
+      if (path === "/v1/incidents/{incident_id}/events") {
+        return Promise.resolve({ data: [], error: undefined });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    // 1. Late approval while operator switched to B and is typing in B's reject box -> toast announces once, B keeps focus & draft.
+    let resolveLateA: (v: unknown) => void = () => {};
+    POST.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveLateA = resolve; }),
+    );
+    const first = render(<OperationsPage />);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText(/^rollback_config:/);
+
+    const planA = within(inspector).getByLabelText(/Proposed plan/);
+    makeScrollable(planA, true);
+    fireEvent.scroll(planA);
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector).getByRole("button", { name: "Confirm approval" }));
+
+    const stream = screen.getByRole("heading", { name: "Incidents" }).closest("section")!;
+    await user.click(within(stream).getByRole("button", { name: /INC-220400/ }));
+    await within(inspector).findByText(/^switch_llm_endpoint:/);
+    await user.click(within(inspector).getByRole("button", { name: "Reject" }));
+    const draftB = within(inspector).getByLabelText(/Why are you refusing/);
+    await user.type(draftB, "keep focus here");
+    expect(draftB).toHaveFocus();
+
+    awaitingA = {
+      ...awaitingA,
+      status: "APPROVED",
+      awaiting_approval: false,
+      outcome: "approved by the operator; the fix runs as INC-110299",
+    };
+    await act(async () => {
+      resolveLateA({
+        data: {
+          incident_id: "INC-110299",
+          started_at: "2026-10-16T11:05:00+00:00",
+          mode: "APPROVAL",
+          rca_enabled: true,
+          approved_from: "INC-110233",
+        },
+        error: undefined,
+      });
+    });
+
+    const toastRegion = await screen.findByRole("region", { name: "Recent notifications" });
+    const toastStatus = within(toastRegion).getByRole("status");
+    expect(toastStatus).toHaveAttribute("aria-live", "polite");
+    expect(toastStatus).toHaveTextContent(/Approval recorded for INC-110233: follow-up run INC-110299 started/);
+
+    // Persistent card has aria-live="off" so AT does not announce the same approval twice, while keeping follow-up link.
+    const persistent = within(inspector).getByRole("status", { name: /Decision update for INC-110233/ });
+    expect(persistent).toHaveAttribute("aria-live", "off");
+    expect(within(persistent).getByRole("link", { name: /Open follow-up run INC-110299/ })).toBeInTheDocument();
+
+    // No focus theft from B's reject input!
+    expect(draftB).toHaveValue("keep focus here");
+    expect(draftB).toHaveFocus();
+
+    // Dismissing toast leaves persistent card intact
+    await user.click(within(toastRegion).getByRole("button", { name: /Dismiss notification for INC-110233/ }));
+    expect(screen.queryByRole("region", { name: "Recent notifications" })).not.toBeInTheDocument();
+    expect(within(inspector).getByRole("link", { name: /Open follow-up run INC-110299/ })).toBeInTheDocument();
+
+    // 2. Reject toast works on B and omits double announcement
+    POST.mockResolvedValueOnce({ data: undefined, error: undefined });
+    await user.click(within(inspector).getByRole("button", { name: "Reject repair" }));
+    const rejToastRegion = await screen.findByRole("region", { name: "Recent notifications" });
+    expect(within(rejToastRegion).getByRole("status")).toHaveTextContent(
+      /Rejection recorded for INC-220400: proposed repair was not executed and the incident was escalated/,
+    );
+    expect(
+      within(inspector).getByRole("status", { name: /Decision update for INC-220400/ }),
+    ).toHaveAttribute("aria-live", "off");
+    first.unmount();
+  });
+
   it("isolates a late approval response for A when the operator has switched to B", async () => {
     const user = userEvent.setup();
     let awaitingA: Incident = { ...fx.awaitingIncident, incident_id: "INC-110233" };

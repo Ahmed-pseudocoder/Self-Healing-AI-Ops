@@ -172,7 +172,7 @@ export function SystemHealth({
   if (!system && error) {
     return (
       <section aria-labelledby="health-heading" className="k-card" style={{ minWidth: 0 }}>
-        <h2 id="health-heading">System</h2>
+        <h2 id="health-heading">Live health</h2>
         <p className="k-xs k-faint" style={{ margin: "4px 0 0" }}>
           Telemetry unavailable
         </p>
@@ -208,7 +208,7 @@ export function SystemHealth({
   if (!system) {
     return (
       <section aria-labelledby="health-heading" className="k-card">
-        <h2 id="health-heading">System</h2>
+        <h2 id="health-heading">Live health</h2>
         <div
           aria-hidden="true"
           style={{
@@ -238,9 +238,18 @@ export function SystemHealth({
       style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-4)" }}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-2)" }}>
-        <p className="k-xs k-faint" style={{ margin: 0 }}>
-          Live health · configured target
-        </p>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            justifyContent: "space-between",
+            gap: "var(--k-space-2)",
+          }}
+        >
+          <h2 id="health-heading">Live health</h2>
+          <span className="k-xs k-faint">configured target</span>
+        </div>
         <div
           style={{
             display: "flex",
@@ -250,7 +259,7 @@ export function SystemHealth({
             gap: "var(--k-space-2)",
           }}
         >
-          <h2 id="health-heading">{system.project}</h2>
+          <h3>{system.project}</h3>
           <span
             className="k-xs"
             style={{

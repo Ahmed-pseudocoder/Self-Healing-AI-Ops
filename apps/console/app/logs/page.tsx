@@ -11,6 +11,7 @@
 
 import { useState } from "react";
 
+import { LogEntryTable } from "@/components/logs/LogEntryTable";
 import {
   Empty,
   Page,
@@ -21,14 +22,6 @@ import {
 } from "@/components/ui/Page";
 import { api, type LogLine } from "@/lib/api";
 import { usePolled, useSystem } from "@/lib/live";
-
-const LEVEL_COLOR: Record<string, string> = {
-  critical: "var(--k-state-escalated)",
-  error: "var(--k-state-escalated)",
-  warning: "var(--k-risk-med)",
-  info: "var(--k-text-muted)",
-  debug: "var(--k-text-muted)",
-};
 
 const loadLogs = () => api.GET("/v1/logs", { params: { query: { limit: 300 } } });
 const loadTargetLogs = () =>
@@ -171,35 +164,11 @@ export default function LogsPage() {
               : "Nothing logged yet. The control plane is deliberately quiet, and the audit trail carries the decisions."}
           </Empty>
         ) : (
-          <div
-            className="k-scroll k-scroll-x"
-            style={{
-              maxHeight: 520,
-              border: "1px solid var(--k-border)",
-              borderRadius: "var(--k-radius-sm)",
-            }}
-          >
-            <table className="k-mono k-sm" style={{ width: "100%", borderCollapse: "collapse" }}>
-              <caption className="k-sr-only">Control-plane log lines, newest first.</caption>
-              <tbody>
-                {shown.map((r, i) => (
-                  <tr key={`${r.at}-${i}`} style={{ borderBottom: "1px solid var(--k-border)" }}>
-                    <td className="k-muted" style={{ padding: "4px 10px", whiteSpace: "nowrap", verticalAlign: "top" }}>
-                      {r.at.slice(11, 23) || r.at}
-                    </td>
-                    <td style={{ padding: "4px 10px", color: LEVEL_COLOR[r.level], whiteSpace: "nowrap", verticalAlign: "top" }}>
-                      {r.level}
-                    </td>
-                    <td style={{ padding: "4px 10px", verticalAlign: "top", overflowWrap: "anywhere", minWidth: 180 }}>
-                      {r.event}
-                      {r.incident_id && <span className="k-muted"> · {r.incident_id}</span>}
-                      {r.detail && <span className="k-muted"> {r.detail}</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <LogEntryTable
+            entries={shown}
+            caption="Control-plane log lines, newest first."
+            maxHeight={520}
+          />
         )}
       </Section>
 

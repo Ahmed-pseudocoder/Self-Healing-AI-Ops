@@ -391,6 +391,7 @@ export function ApprovalPanel({
 
   return (
     <section
+      data-approval-panel-for={incident.incident_id}
       aria-labelledby="approval-heading"
       className="k-card"
       onKeyDown={(e) => {
