@@ -58,10 +58,12 @@ export function ApprovalPanel({
   incident,
   onDecided,
   onOutcome,
+  planUnavailable: externalPlanUnavailable = false,
 }: {
   incident: Incident;
   onDecided: () => void;
   onOutcome?: (outcome: DecisionOutcome, inlineToken?: string) => void;
+  planUnavailable?: boolean;
 }) {
   const instanceToken = useId();
   const mountedRef = useRef(true);
@@ -82,9 +84,11 @@ export function ApprovalPanel({
   const [failed, setFailed] = useState("");
   const [canCheckStatus, setCanCheckStatus] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
+  const [planUnavailable, setPlanUnavailable] = useState(false);
   const [standaloneOutcome, setStandaloneOutcome] =
     useState<DecisionOutcome | null>(null);
 
+  const effectivePlanUnavailable = planUnavailable || externalPlanUnavailable;
   const busy = phase === "approving" || phase === "sending-reject";
   const confirmingApprove =
     phase === "confirm-approve" || phase === "approving";
@@ -96,6 +100,13 @@ export function ApprovalPanel({
   const wasConfirmingRef = useRef(false);
   // Synchronous guard against double-clicks landing before the disabled state commits.
   const sendingRef = useRef(false);
+  const attemptSeqRef = useRef(0);
+  const terminalResolvedRef = useRef(false);
+  const localPlanUnavailableRef = useRef(false);
+  const externalPlanUnavailableRef = useRef(externalPlanUnavailable);
+  externalPlanUnavailableRef.current = externalPlanUnavailable;
+  const isPlanUnavailable = (): boolean =>
+    localPlanUnavailableRef.current || externalPlanUnavailableRef.current;
 
   const decision = incident.decision;
   const action = incident.action;
@@ -154,9 +165,21 @@ export function ApprovalPanel({
   const emitOutcome = (outcome: DecisionOutcome): void => {
     if (onOutcome) {
       onOutcome(outcome, mountedRef.current ? instanceToken : undefined);
-    } else {
+    } else if (mountedRef.current) {
       setStandaloneOutcome(outcome);
     }
+  };
+
+  type ReconcileResult =
+    | "reconciled"
+    | "still_awaiting"
+    | "missing_plan"
+    | "unreachable"
+    | "stale";
+
+  const setLocalPlanUnavailable = (unavailable: boolean): void => {
+    localPlanUnavailableRef.current = unavailable;
+    if (mountedRef.current) setPlanUnavailable(unavailable);
   };
 
   const reconcileStatus = async (
@@ -164,13 +187,19 @@ export function ApprovalPanel({
     attempted: "approve" | "reject",
     contextPrefix: string,
     lostResponse: boolean,
-  ): Promise<boolean> => {
+    attemptId: number,
+  ): Promise<ReconcileResult> => {
+    const isStaleAttempt = (): boolean =>
+      attemptId !== attemptSeqRef.current || terminalResolvedRef.current;
     try {
       const { data, error } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: targetId } },
       });
+      if (isStaleAttempt()) return "stale";
       if (!error && data) {
         if (data.status !== "AWAITING_APPROVAL") {
+          terminalResolvedRef.current = true;
+          setLocalPlanUnavailable(false);
           const detail =
             data.outcome || data.escalation_reason || "No further detail recorded.";
           emitOutcome({
@@ -180,16 +209,21 @@ export function ApprovalPanel({
             detail,
             runId: extractRunId(data.status, data.outcome),
           });
-          setFailed("");
-          setCanCheckStatus(false);
+          if (mountedRef.current) {
+            setFailed("");
+            setCanCheckStatus(false);
+          }
           onDecided();
-          return true;
+          return "reconciled";
         }
         if (!data.awaiting_approval) {
+          setLocalPlanUnavailable(true);
           const missingMsg =
             `${contextPrefix} ${targetId} is still recorded as awaiting approval, but its parked executable plan is unavailable. Use control-plane recovery without replaying the decision; you can run a read-only status check again.`;
-          setFailed(missingMsg);
-          setCanCheckStatus(true);
+          if (mountedRef.current) {
+            setFailed(missingMsg);
+            setCanCheckStatus(true);
+          }
           emitOutcome({
             incidentId: targetId,
             kind: "uncertain",
@@ -197,12 +231,15 @@ export function ApprovalPanel({
             detail: missingMsg,
             awaitingStill: false,
           });
-          return false;
+          return "missing_plan";
         }
+        setLocalPlanUnavailable(false);
         const pendingMsg =
           `${contextPrefix} A read-only check shows ${targetId} is still awaiting approval. Check status again before retrying.`;
-        setFailed(pendingMsg);
-        setCanCheckStatus(true);
+        if (mountedRef.current) {
+          setFailed(pendingMsg);
+          setCanCheckStatus(true);
+        }
         emitOutcome({
           incidentId: targetId,
           kind: "uncertain",
@@ -210,17 +247,21 @@ export function ApprovalPanel({
           detail: pendingMsg,
           awaitingStill: true,
         });
-        return false;
+        return "still_awaiting";
       }
     } catch {
+      if (isStaleAttempt()) return "stale";
       // Fall through to unreachable explanation.
     }
+    if (isStaleAttempt()) return "stale";
     const verb = attempted === "approve" ? "approval" : "rejection";
     const unreachableMsg = lostResponse
       ? `Cannot reach the Kavach control plane to confirm whether the ${verb} for ${targetId} was recorded. Start it with \`make dev-api\`, then check status before trying again.`
       : `${contextPrefix} Cannot reach the Kavach control plane to confirm ${targetId}'s current state. Start it with \`make dev-api\`, then check status before trying again.`;
-    setFailed(unreachableMsg);
-    setCanCheckStatus(true);
+    if (mountedRef.current) {
+      setFailed(unreachableMsg);
+      setCanCheckStatus(true);
+    }
     emitOutcome({
       incidentId: targetId,
       kind: lostResponse ? "uncertain" : "conflict",
@@ -228,14 +269,19 @@ export function ApprovalPanel({
       detail: unreachableMsg,
       awaitingStill: null,
     });
-    return false;
+    return "unreachable";
   };
 
   const openApproveConfirmation = (): void => {
-    if (busy || !readToEnd) return;
+    if (busy || !readToEnd || isPlanUnavailable()) return;
     setFailed("");
     setCanCheckStatus(false);
     setPhase("confirm-approve");
+  };
+
+  const openRejectForm = (): void => {
+    if (busy || isPlanUnavailable()) return;
+    setPhase("rejecting");
   };
 
   const cancelApproveConfirmation = (): void => {
@@ -244,8 +290,9 @@ export function ApprovalPanel({
   };
 
   const approve = async (): Promise<void> => {
-    if (sendingRef.current || busy) return;
+    if (sendingRef.current || busy || isPlanUnavailable()) return;
     sendingRef.current = true;
+    const attemptId = ++attemptSeqRef.current;
     const targetId = incident.incident_id;
     setPhase("approving");
     setFailed("");
@@ -261,17 +308,23 @@ export function ApprovalPanel({
       if (error) {
         const detail = extractErrorDetail(error);
         if (response?.status === 409) {
-          const reconciled = await reconcileStatus(
+          const statusResult = await reconcileStatus(
             targetId,
             "approve",
             detail || "Approval returned 409 Conflict.",
             false,
+            attemptId,
           );
-          if (!reconciled && /already in flight|busy/i.test(detail)) {
+          if (
+            statusResult === "still_awaiting" &&
+            /already in flight|busy/i.test(detail)
+          ) {
             const busyMsg =
               `Conflict (409): another loop run is already in flight${detail ? ` (${detail})` : ""}. Wait for it to finish, then check status before approving.`;
-            setFailed(busyMsg);
-            setCanCheckStatus(true);
+            if (mountedRef.current) {
+              setFailed(busyMsg);
+              setCanCheckStatus(true);
+            }
             emitOutcome({
               incidentId: targetId,
               kind: "conflict",
@@ -279,7 +332,10 @@ export function ApprovalPanel({
               detail: busyMsg,
               awaitingStill: true,
             });
-          } else if (!reconciled && /not awaiting/i.test(detail)) {
+          } else if (
+            statusResult === "unreachable" &&
+            /not awaiting/i.test(detail)
+          ) {
             onDecided();
           }
           return;
@@ -287,7 +343,7 @@ export function ApprovalPanel({
         const message = detail
           ? `The control plane refused the approval: ${detail}`
           : "The control plane refused the approval.";
-        setFailed(message);
+        if (mountedRef.current) setFailed(message);
         emitOutcome({
           incidentId: targetId,
           kind: "error",
@@ -302,9 +358,11 @@ export function ApprovalPanel({
           "approve",
           `Approval response for ${targetId} was empty.`,
           true,
+          attemptId,
         );
         return;
       }
+      terminalResolvedRef.current = true;
       emitOutcome({
         incidentId: data.approved_from || targetId,
         kind: "approved",
@@ -317,16 +375,25 @@ export function ApprovalPanel({
         "approve",
         `Approval response for ${targetId} was lost, so delivery is uncertain.`,
         true,
+        attemptId,
       );
     } finally {
       sendingRef.current = false;
-      setPhase("idle");
+      if (mountedRef.current) setPhase("idle");
     }
   };
 
   const reject = async (): Promise<void> => {
-    if (sendingRef.current || busy || reason.trim().length < 3) return;
+    if (
+      sendingRef.current ||
+      busy ||
+      isPlanUnavailable() ||
+      reason.trim().length < 3
+    ) {
+      return;
+    }
     sendingRef.current = true;
+    const attemptId = ++attemptSeqRef.current;
     const targetId = incident.incident_id;
     setPhase("sending-reject");
     setFailed("");
@@ -344,24 +411,28 @@ export function ApprovalPanel({
       if (error || !response?.ok) {
         const detail = extractErrorDetail(error);
         if (response?.status === 409) {
-          resolvedOnServer = await reconcileStatus(
+          const statusResult = await reconcileStatus(
             targetId,
             "reject",
             detail || "Rejection returned 409 Conflict.",
             false,
+            attemptId,
           );
-          if (!resolvedOnServer && /not awaiting/i.test(detail)) {
+          resolvedOnServer = statusResult === "reconciled";
+          if (statusResult === "unreachable" && /not awaiting/i.test(detail)) {
             onDecided();
           }
           return;
         }
         if (!response && !error) {
-          resolvedOnServer = await reconcileStatus(
+          const statusResult = await reconcileStatus(
             targetId,
             "reject",
             `Rejection response for ${targetId} was empty.`,
             true,
+            attemptId,
           );
+          resolvedOnServer = statusResult === "reconciled";
           return;
         }
         const statusSuffix =
@@ -369,7 +440,7 @@ export function ApprovalPanel({
         const message = detail
           ? `The control plane refused the rejection: ${detail}`
           : `The control plane refused the rejection${statusSuffix}.`;
-        setFailed(message);
+        if (mountedRef.current) setFailed(message);
         emitOutcome({
           incidentId: targetId,
           kind: "error",
@@ -379,28 +450,34 @@ export function ApprovalPanel({
         return;
       }
       resolvedOnServer = true;
+      terminalResolvedRef.current = true;
       emitOutcome({
         incidentId: targetId,
         kind: "rejected",
       });
       onDecided();
     } catch {
-      resolvedOnServer = await reconcileStatus(
+      const statusResult = await reconcileStatus(
         targetId,
         "reject",
         `Rejection response for ${targetId} was lost, so delivery is uncertain.`,
         true,
+        attemptId,
       );
+      resolvedOnServer = statusResult === "reconciled";
     } finally {
       sendingRef.current = false;
       // Back to the form with the typed reason preserved unless the server
-      // already recorded a terminal decision for this incident.
-      setPhase(resolvedOnServer ? "idle" : "rejecting");
+      // already recorded a terminal decision or reported the plan unavailable.
+      if (mountedRef.current) {
+        setPhase(resolvedOnServer || isPlanUnavailable() ? "idle" : "rejecting");
+      }
     }
   };
 
   const checkStatus = async (): Promise<void> => {
-    if (checkingStatus) return;
+    if (checkingStatus || busy) return;
+    const attemptId = ++attemptSeqRef.current;
     setCheckingStatus(true);
     try {
       await reconcileStatus(
@@ -408,9 +485,10 @@ export function ApprovalPanel({
         rejecting ? "reject" : "approve",
         `Status check for ${incident.incident_id}:`,
         false,
+        attemptId,
       );
     } finally {
-      setCheckingStatus(false);
+      if (mountedRef.current) setCheckingStatus(false);
     }
   };
 
@@ -572,7 +650,7 @@ export function ApprovalPanel({
             <div>
               <button
                 type="button"
-                disabled={checkingStatus}
+                disabled={checkingStatus || busy}
                 onClick={() => void checkStatus()}
                 className="k-sm"
                 style={{
@@ -657,7 +735,7 @@ export function ApprovalPanel({
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || effectivePlanUnavailable}
               onClick={() => void approve()}
               style={{
                 minHeight: 40,
@@ -718,12 +796,14 @@ export function ApprovalPanel({
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
             <button
               type="button"
-              disabled={busy || reason.trim().length < 3}
+              disabled={busy || effectivePlanUnavailable || reason.trim().length < 3}
               onClick={() => void reject()}
               title={
-                reason.trim().length < 3
-                  ? "A rejection needs a reason"
-                  : undefined
+                effectivePlanUnavailable
+                  ? "Executable plan is unavailable"
+                  : reason.trim().length < 3
+                    ? "A rejection needs a reason"
+                    : undefined
               }
               style={{
                 minHeight: 40,
@@ -758,9 +838,15 @@ export function ApprovalPanel({
           <button
             ref={approveTriggerRef}
             type="button"
-            disabled={busy || !readToEnd}
+            disabled={busy || !readToEnd || effectivePlanUnavailable}
             onClick={openApproveConfirmation}
-            title={readToEnd ? "Run the proposed repair" : "Read the plan first"}
+            title={
+              effectivePlanUnavailable
+                ? "Executable plan is unavailable"
+                : readToEnd
+                  ? "Run the proposed repair"
+                  : "Read the plan first"
+            }
             style={{
               minHeight: 40,
               padding: "0 var(--k-space-4)",
@@ -775,8 +861,13 @@ export function ApprovalPanel({
           </button>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => setPhase("rejecting")}
+            disabled={busy || effectivePlanUnavailable}
+            onClick={openRejectForm}
+            title={
+              effectivePlanUnavailable
+                ? "Executable plan is unavailable"
+                : undefined
+            }
             style={{
               minHeight: 40,
               padding: "0 var(--k-space-4)",

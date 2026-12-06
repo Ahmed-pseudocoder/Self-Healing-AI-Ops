@@ -558,4 +558,88 @@ describe("phase 5 data states, retained readings, and in-place recovery", () => 
       vi.useRealTimers();
     }
   });
+
+  it("forwards AbortSignal into all four Metrics GETs with query params, aborts stalled requests on timeout, and recovers on next poll", async () => {
+    vi.useFakeTimers();
+    try {
+      let stallMetricsGets = true;
+      const recorded: Array<{
+        path: string;
+        query: unknown;
+        signal: AbortSignal | undefined;
+      }> = [];
+
+      GET.mockImplementation(
+        (path: string, init?: { params?: { query?: unknown }; signal?: AbortSignal }) => {
+          if (path === "/v1/system") {
+            return Promise.resolve({ data: fx.system, error: undefined });
+          }
+          if (
+            path === "/v1/metrics" ||
+            path === "/v1/incidents" ||
+            path === "/v1/alerts" ||
+            path === "/v1/llm-calls"
+          ) {
+            recorded.push({
+              path,
+              query: init?.params?.query,
+              signal: init?.signal,
+            });
+            if (stallMetricsGets) {
+              return new Promise(() => {});
+            }
+            if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+            if (path === "/v1/incidents") return Promise.resolve({ data: fx.summaries, error: undefined });
+            if (path === "/v1/alerts") return Promise.resolve({ data: [], error: undefined });
+            return Promise.resolve({ data: [], error: undefined });
+          }
+          return Promise.resolve({ data: undefined, error: undefined });
+        },
+      );
+
+      render(<MetricsPage />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const firstMetrics = recorded.find((r) => r.path === "/v1/metrics");
+      const firstIncidents = recorded.find((r) => r.path === "/v1/incidents");
+      const firstAlerts = recorded.find((r) => r.path === "/v1/alerts");
+      const firstCalls = recorded.find((r) => r.path === "/v1/llm-calls");
+      expect(firstMetrics?.signal).toBeInstanceOf(AbortSignal);
+      expect(firstIncidents?.signal).toBeInstanceOf(AbortSignal);
+      expect(firstIncidents?.query).toEqual({ limit: 1000 });
+      expect(firstAlerts?.signal).toBeInstanceOf(AbortSignal);
+      expect(firstCalls?.signal).toBeInstanceOf(AbortSignal);
+      expect(firstCalls?.query).toEqual({ limit: 200 });
+      expect(firstMetrics?.signal?.aborted).toBe(false);
+      expect(firstIncidents?.signal?.aborted).toBe(false);
+      expect(firstAlerts?.signal?.aborted).toBe(false);
+      expect(firstCalls?.signal?.aborted).toBe(false);
+
+      // Crossing the 12s usePolled timeout aborts every actual request signal at the GET boundary.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_100);
+      });
+      expect(firstMetrics?.signal?.aborted).toBe(true);
+      expect(firstIncidents?.signal?.aborted).toBe(true);
+      expect(firstAlerts?.signal?.aborted).toBe(true);
+      expect(firstCalls?.signal?.aborted).toBe(true);
+
+      // Next scheduled polls (10s for fleet/alerts, 30s for incidents/calls) recover cleanly.
+      stallMetricsGets = false;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(18_000);
+      });
+
+      expect(screen.getByText("58.4s")).toBeInTheDocument();
+      expect(screen.getByText("No active alerts reported.")).toBeInTheDocument();
+      expect(recorded.filter((r) => r.path === "/v1/metrics").at(-1)?.signal?.aborted).toBe(false);
+      expect(recorded.filter((r) => r.path === "/v1/incidents").at(-1)?.signal?.aborted).toBe(false);
+      expect(recorded.filter((r) => r.path === "/v1/alerts").at(-1)?.signal?.aborted).toBe(false);
+      expect(recorded.filter((r) => r.path === "/v1/llm-calls").at(-1)?.signal?.aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

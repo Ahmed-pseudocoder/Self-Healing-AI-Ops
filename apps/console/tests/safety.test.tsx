@@ -1567,8 +1567,30 @@ describe("approval panel", () => {
     expect(alert).toHaveTextContent(/control-plane/i);
     expect(screen.getByRole("button", { name: "Check status" })).toBeInTheDocument();
     expect(screen.queryByText(/Recorded decision status/)).not.toBeInTheDocument();
+    expect(panelOutcomes).toEqual([
+      {
+        incidentId: "INC-110233",
+        kind: "uncertain",
+        attempted: "approve",
+        detail: expect.stringMatching(/executable plan is unavailable/i),
+        awaitingStill: false,
+      },
+    ]);
+    expect(panelOutcomes).not.toContainEqual(expect.objectContaining({ kind: "reconciled" }));
+    expect(screen.getByRole("button", { name: "Approve repair" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Approve repair" }));
+    await user.click(screen.getByRole("button", { name: "Reject" }));
     expect(onDecided).not.toHaveBeenCalled();
     expect(POST).toHaveBeenCalledTimes(1);
+
+    // A later authoritative read confirming awaiting_approval=true resumes the gated workflow.
+    GET.mockResolvedValueOnce({ data: fx.awaitingIncident, error: undefined });
+    await user.click(screen.getByRole("button", { name: "Check status" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
     panelView.unmount();
 
     // 2. Entry point B: Dashboard checkOutcomeStatus (after panel unmounts on switch)
@@ -1914,6 +1936,211 @@ describe("approval panel", () => {
     });
     expect(within(inspector2).getByRole("link", { name: /Open follow-up run INC-110300/ })).toBeInTheDocument();
     expect(within(inspector2).queryByRole("button", { name: "Check status for INC-110233" })).not.toBeInTheDocument();
+  });
+
+  it("handles busy 409 -> missing plan without overwriting GET, disables POSTs until plan returns, and handles busy 409 -> unreadable GET", async () => {
+    const user = userEvent.setup();
+    const missingPlanIncident: Incident = {
+      ...fx.awaitingIncident,
+      status: "AWAITING_APPROVAL",
+      awaiting_approval: false,
+    };
+    const outcomes: unknown[] = [];
+    const onDecided = vi.fn();
+
+    // 1) Busy 409 followed by GET returning missing plan (awaiting_approval=false)
+    POST.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: "a loop run is already in flight (INC-110200)" },
+      response: new Response(null, { status: 409 }),
+    });
+    GET.mockResolvedValueOnce({ data: missingPlanIncident, error: undefined });
+
+    const first = render(
+      <ApprovalPanel
+        incident={fx.awaitingIncident}
+        onDecided={onDecided}
+        onOutcome={(o) => outcomes.push(o)}
+      />,
+    );
+    const plan = screen.getByLabelText(/Proposed plan/);
+    makeScrollable(plan, true);
+    fireEvent.scroll(plan);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Approve repair" }));
+    await user.click(screen.getByRole("button", { name: "Confirm approval" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/executable plan is unavailable/i);
+    expect(alert).not.toHaveTextContent(/Wait for it to finish/i);
+    expect(outcomes).toEqual([
+      {
+        incidentId: "INC-110233",
+        kind: "uncertain",
+        attempted: "approve",
+        detail: expect.stringMatching(/executable plan is unavailable/i),
+        awaitingStill: false,
+      },
+    ]);
+    expect(screen.getByRole("button", { name: "Approve repair" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Approve repair" }));
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    expect(POST).toHaveBeenCalledTimes(1);
+
+    // Authoritative GET confirming awaiting_approval=true re-enables both approve and reject, and approval completes
+    GET.mockResolvedValueOnce({ data: fx.awaitingIncident, error: undefined });
+    POST.mockResolvedValueOnce({
+      data: {
+        incident_id: "INC-110288",
+        started_at: "2026-10-16T11:10:00+00:00",
+        mode: "APPROVAL",
+        rca_enabled: true,
+        approved_from: "INC-110233",
+      },
+      error: undefined,
+    });
+    await user.click(screen.getByRole("button", { name: "Check status" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Approve repair" }));
+    await user.click(screen.getByRole("button", { name: "Confirm approval" }));
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(2));
+    expect(onDecided).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    // 2) Busy 409 followed by unreadable GET retains earlier conflict without claiming awaitingStill: true
+    const unreachableOutcomes: unknown[] = [];
+    POST.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: "a loop run is already in flight (INC-110200)" },
+      response: new Response(null, { status: 409 }),
+    });
+    GET.mockRejectedValueOnce(new TypeError("network down"));
+
+    render(
+      <ApprovalPanel
+        incident={fx.awaitingIncident}
+        onDecided={() => {}}
+        onOutcome={(o) => unreachableOutcomes.push(o)}
+      />,
+    );
+    const plan2 = screen.getByLabelText(/Proposed plan/);
+    makeScrollable(plan2, true);
+    fireEvent.scroll(plan2);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Approve repair" }));
+    await user.click(screen.getByRole("button", { name: "Confirm approval" }));
+
+    const unreachableAlert = await screen.findByRole("alert");
+    expect(unreachableAlert).toHaveTextContent(/already in flight/i);
+    expect(unreachableAlert).toHaveTextContent(/Cannot reach the Kavach control plane/i);
+    expect(unreachableOutcomes).toEqual([
+      {
+        incidentId: "INC-110233",
+        kind: "conflict",
+        attempted: "approve",
+        detail: expect.stringMatching(/already in flight/i),
+        awaitingStill: null,
+      },
+    ]);
+  });
+
+  it("does not let a pending ApprovalPanel Check status GET restore warnings, Check status, or overwrite confirmed feedback", async () => {
+    const user = userEvent.setup();
+    type Deferred = { resolve: (v: unknown) => void; reject: (e: Error) => void };
+    let delayedCheck: Deferred | null = null;
+
+    // Standalone ApprovalPanel (approve path): Check status GET starts pending -> POST /approve succeeds -> late GET resolves stale AWAITING_APPROVAL
+    POST.mockRejectedValueOnce(new TypeError("network reset"));
+    GET.mockResolvedValueOnce({ data: fx.awaitingIncident, error: undefined });
+    const standalone = render(
+      <ApprovalPanel incident={fx.awaitingIncident} onDecided={() => {}} />,
+    );
+    const plan = screen.getByLabelText(/Proposed plan/);
+    makeScrollable(plan, true);
+    fireEvent.scroll(plan);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Approve repair" }));
+    await user.click(screen.getByRole("button", { name: "Confirm approval" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/still awaiting approval/);
+
+    GET.mockImplementationOnce(
+      () => new Promise((resolve, reject) => { delayedCheck = { resolve, reject }; }),
+    );
+    await user.click(screen.getByRole("button", { name: "Check status" }));
+
+    POST.mockResolvedValueOnce({
+      data: {
+        incident_id: "INC-110301",
+        started_at: "2026-10-16T11:11:00+00:00",
+        mode: "APPROVAL",
+        rca_enabled: true,
+        approved_from: "INC-110233",
+      },
+      error: undefined,
+    });
+    await user.click(screen.getByRole("button", { name: "Approve repair" }));
+    await user.click(screen.getByRole("button", { name: "Confirm approval" }));
+    expect(
+      await screen.findByRole("status", { name: /Decision update for INC-110233/ }),
+    ).toHaveTextContent(/Approval recorded for INC-110233/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check status" })).not.toBeInTheDocument();
+
+    // Late Check status resolution must NOT restore warning, Check status, or overwrite Approval recorded
+    await act(async () => {
+      delayedCheck?.resolve({ data: fx.awaitingIncident, error: undefined });
+    });
+    expect(
+      screen.getByRole("status", { name: /Decision update for INC-110233/ }),
+    ).toHaveTextContent(/Approval recorded for INC-110233/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check status" })).not.toBeInTheDocument();
+    standalone.unmount();
+
+    // Standalone ApprovalPanel (reject path): Check status GET starts pending -> POST /reject 204 succeeds -> late GET rejects
+    POST.mockRejectedValueOnce(new TypeError("network reset"));
+    GET.mockResolvedValueOnce({ data: fx.awaitingIncident, error: undefined });
+    render(<ApprovalPanel incident={fx.awaitingIncident} onDecided={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    await user.type(screen.getByLabelText(/Why are you refusing/), "stale read reject guard");
+    await user.click(screen.getByRole("button", { name: "Reject repair" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/still awaiting approval/);
+
+    delayedCheck = null;
+    GET.mockImplementationOnce(
+      () => new Promise((resolve, reject) => { delayedCheck = { resolve, reject }; }),
+    );
+    await user.click(screen.getByRole("button", { name: "Check status" }));
+
+    POST.mockResolvedValueOnce({
+      data: undefined,
+      error: undefined,
+      response: new Response(null, { status: 204 }),
+    });
+    await user.click(screen.getByRole("button", { name: "Reject repair" }));
+    expect(
+      await screen.findByRole("status", { name: /Decision update for INC-110233/ }),
+    ).toHaveTextContent(/Refusal recorded for INC-110233/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => {
+      delayedCheck?.reject(new TypeError("late reject check error"));
+    });
+    expect(
+      screen.getByRole("status", { name: /Decision update for INC-110233/ }),
+    ).toHaveTextContent(/Refusal recorded for INC-110233/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check status" })).not.toBeInTheDocument();
   });
 });
 

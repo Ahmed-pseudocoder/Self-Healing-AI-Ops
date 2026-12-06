@@ -164,8 +164,11 @@ export default function OperationsPage() {
   // Always honor an explicit deep-link or Back/Forward selection first.
   const followed = useRef("");
   useEffect(() => {
-    if (explicitTargetRef.current) return;
     const running = system?.running_incident_id;
+    if (explicitTargetRef.current) {
+      if (running) followed.current = running;
+      return;
+    }
     if (running && running !== followed.current) {
       followed.current = running;
       const matchesFilter =
@@ -893,6 +896,12 @@ export default function OperationsPage() {
             <ApprovalPanel
               key={inspected.incident_id}
               incident={inspected}
+              planUnavailable={decisionNotices.some(
+                (n) =>
+                  n.outcome.incidentId === inspected.incident_id &&
+                  n.outcome.kind === "uncertain" &&
+                  n.outcome.awaitingStill === false,
+              )}
               onOutcome={recordOutcome}
               onDecided={() => {
                 refresh();

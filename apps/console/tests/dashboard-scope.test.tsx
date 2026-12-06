@@ -584,10 +584,12 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
       const incA = makeDetail("INC-DEEP-A", "simple-rag", "RESOLVED", { fault_class: "F06" });
       const incB = makeDetail("INC-RUN-B", "simple-rag", "RUNNING", { fault_class: "F01" });
       const incC = makeDetail("INC-RUN-C", "simple-rag", "RUNNING", { fault_class: "F07" });
+      const incD = makeDetail("INC-RUN-D", "simple-rag", "RUNNING", { fault_class: "F02" });
       const rows = [
         makeSummary("INC-DEEP-A", "simple-rag", "RESOLVED", "F06"),
         makeSummary("INC-RUN-B", "simple-rag", "RUNNING", "F01"),
         makeSummary("INC-RUN-C", "simple-rag", "RUNNING", "F07"),
+        makeSummary("INC-RUN-D", "simple-rag", "RUNNING", "F02"),
       ];
       let sysRunningId = "";
 
@@ -611,6 +613,7 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
           const id = init?.params?.path?.incident_id;
           if (id === "INC-RUN-B") return Promise.resolve({ data: incB, error: undefined });
           if (id === "INC-RUN-C") return Promise.resolve({ data: incC, error: undefined });
+          if (id === "INC-RUN-D") return Promise.resolve({ data: incD, error: undefined });
           return Promise.resolve({ data: incA, error: undefined });
         }
         if (path === "/v1/incidents/{incident_id}/events") {
@@ -653,6 +656,37 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
       });
       expect(screen.getByTitle(/INC-DEEP-A/)).toBeInTheDocument();
       expect(screen.queryByTitle(/INC-RUN-C/)).not.toBeInTheDocument();
+
+      // 3. Repro: deep link selects A while poll announces B -> operator selects C manually -> C stays selected (B recorded as observed),
+      // while a genuinely new run D still auto-follows.
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      window.history.pushState({}, "", "/?incident=INC-DEEP-A");
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(await screen.findByTitle(/INC-DEEP-A/)).toBeInTheDocument();
+
+      sysRunningId = "INC-RUN-B";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+      expect(screen.getByTitle(/INC-DEEP-A/)).toBeInTheDocument();
+
+      const stream = screen.getByRole("heading", { name: "Incidents" }).closest("section")!;
+      await user.click(within(stream).getByRole("button", { name: /INC-RUN-C/ }));
+      expect(await screen.findByTitle(/INC-RUN-C/)).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+      expect(screen.getByTitle(/INC-RUN-C/)).toBeInTheDocument();
+      expect(screen.queryByTitle(/INC-RUN-B/)).not.toBeInTheDocument();
+
+      sysRunningId = "INC-RUN-D";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+      expect(await screen.findByTitle(/INC-RUN-D/)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

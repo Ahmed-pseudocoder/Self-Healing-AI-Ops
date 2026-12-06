@@ -34,10 +34,12 @@ const SEVERITY: Record<string, { colour: string; icon: IconName }> = {
   info: { colour: "var(--k-text-muted)", icon: "info" },
 };
 
-const loadFleet = () => api.GET("/v1/metrics");
-const loadIncidents = () => api.GET("/v1/incidents", { params: { query: { limit: 1000 } } });
-const loadAlerts = () => api.GET("/v1/alerts");
-const loadCalls = () => api.GET("/v1/llm-calls", { params: { query: { limit: 200 } } });
+const loadFleet = (signal?: AbortSignal) => api.GET("/v1/metrics", { signal });
+const loadIncidents = (signal?: AbortSignal) =>
+  api.GET("/v1/incidents", { params: { query: { limit: 1000 } }, signal });
+const loadAlerts = (signal?: AbortSignal) => api.GET("/v1/alerts", { signal });
+const loadCalls = (signal?: AbortSignal) =>
+  api.GET("/v1/llm-calls", { params: { query: { limit: 200 } }, signal });
 
 /** A reading, not an object: no border (§7.11). */
 function Readout({ label, value }: { label: string; value: string }) {
