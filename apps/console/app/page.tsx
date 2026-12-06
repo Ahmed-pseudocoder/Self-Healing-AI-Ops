@@ -103,6 +103,8 @@ export default function OperationsPage() {
   const [startError, setStartError] = useState("");
   const [runNotice, setRunNotice] = useState<{ project: string; runId: string } | null>(null);
   const [decisionNotices, setDecisionNotices] = useState<StoredDecisionNotice[]>([]);
+  const [unavailablePlans, setUnavailablePlans] = useState<Record<string, boolean>>({});
+  const terminalOutcomeIdsRef = useRef<Set<string>>(new Set());
   const [activeToast, setActiveToast] = useState<DecisionToastNotice | null>(null);
   const [focusNoticeId, setFocusNoticeId] = useState("");
   const [checkingNoticeId, setCheckingNoticeId] = useState("");
@@ -343,12 +345,35 @@ export default function OperationsPage() {
     fromStatusCheck = false,
   ): void => {
     const isTerminal = isTerminalOutcome(outcome.kind);
+    const alreadyTerminal = terminalOutcomeIdsRef.current.has(outcome.incidentId);
+    if (alreadyTerminal && (!isTerminal || fromStatusCheck)) {
+      return;
+    }
+    if (isTerminal) {
+      terminalOutcomeIdsRef.current.add(outcome.incidentId);
+    }
     const shownInlineOnActivePanel =
       !isTerminal &&
       Boolean(inlineToken) &&
       outcome.incidentId === selectedIdRef.current;
     if (isTerminal && !fromStatusCheck && outcome.incidentId === selectedIdRef.current) {
       setFocusNoticeId(outcome.incidentId);
+    }
+    if (outcome.kind === "uncertain" && outcome.awaitingStill === false) {
+      setUnavailablePlans((prev) =>
+        prev[outcome.incidentId] ? prev : { ...prev, [outcome.incidentId]: true },
+      );
+    } else if (
+      isTerminal ||
+      ((outcome.kind === "uncertain" || outcome.kind === "conflict") &&
+        outcome.awaitingStill === true)
+    ) {
+      setUnavailablePlans((prev) => {
+        if (!prev[outcome.incidentId]) return prev;
+        const next = { ...prev };
+        delete next[outcome.incidentId];
+        return next;
+      });
     }
     if (outcome.kind === "approved") {
       setActiveToast({
@@ -896,12 +921,7 @@ export default function OperationsPage() {
             <ApprovalPanel
               key={inspected.incident_id}
               incident={inspected}
-              planUnavailable={decisionNotices.some(
-                (n) =>
-                  n.outcome.incidentId === inspected.incident_id &&
-                  n.outcome.kind === "uncertain" &&
-                  n.outcome.awaitingStill === false,
-              )}
+              planUnavailable={Boolean(unavailablePlans[inspected.incident_id])}
               onOutcome={recordOutcome}
               onDecided={() => {
                 refresh();

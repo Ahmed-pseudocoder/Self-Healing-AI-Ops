@@ -15,7 +15,14 @@
 
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Icon } from "../ui/Icon";
 import { RiskBadge, sentence } from "../ui/pills";
@@ -85,10 +92,12 @@ export function ApprovalPanel({
   const [canCheckStatus, setCanCheckStatus] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [planUnavailable, setPlanUnavailable] = useState(false);
+  const [terminalResolved, setTerminalResolved] = useState(false);
   const [standaloneOutcome, setStandaloneOutcome] =
     useState<DecisionOutcome | null>(null);
 
   const effectivePlanUnavailable = planUnavailable || externalPlanUnavailable;
+  const actionsLocked = effectivePlanUnavailable || terminalResolved;
   const busy = phase === "approving" || phase === "sending-reject";
   const confirmingApprove =
     phase === "confirm-approve" || phase === "approving";
@@ -104,9 +113,15 @@ export function ApprovalPanel({
   const terminalResolvedRef = useRef(false);
   const localPlanUnavailableRef = useRef(false);
   const externalPlanUnavailableRef = useRef(externalPlanUnavailable);
-  externalPlanUnavailableRef.current = externalPlanUnavailable;
+  useLayoutEffect(() => {
+    externalPlanUnavailableRef.current = externalPlanUnavailable;
+  }, [externalPlanUnavailable]);
   const isPlanUnavailable = (): boolean =>
     localPlanUnavailableRef.current || externalPlanUnavailableRef.current;
+  const markTerminalResolved = (): void => {
+    terminalResolvedRef.current = true;
+    if (mountedRef.current) setTerminalResolved(true);
+  };
 
   const decision = incident.decision;
   const action = incident.action;
@@ -198,7 +213,7 @@ export function ApprovalPanel({
       if (isStaleAttempt()) return "stale";
       if (!error && data) {
         if (data.status !== "AWAITING_APPROVAL") {
-          terminalResolvedRef.current = true;
+          markTerminalResolved();
           setLocalPlanUnavailable(false);
           const detail =
             data.outcome || data.escalation_reason || "No further detail recorded.";
@@ -273,14 +288,16 @@ export function ApprovalPanel({
   };
 
   const openApproveConfirmation = (): void => {
-    if (busy || !readToEnd || isPlanUnavailable()) return;
+    if (busy || !readToEnd || isPlanUnavailable() || terminalResolvedRef.current) {
+      return;
+    }
     setFailed("");
     setCanCheckStatus(false);
     setPhase("confirm-approve");
   };
 
   const openRejectForm = (): void => {
-    if (busy || isPlanUnavailable()) return;
+    if (busy || isPlanUnavailable() || terminalResolvedRef.current) return;
     setPhase("rejecting");
   };
 
@@ -290,7 +307,14 @@ export function ApprovalPanel({
   };
 
   const approve = async (): Promise<void> => {
-    if (sendingRef.current || busy || isPlanUnavailable()) return;
+    if (
+      sendingRef.current ||
+      busy ||
+      isPlanUnavailable() ||
+      terminalResolvedRef.current
+    ) {
+      return;
+    }
     sendingRef.current = true;
     const attemptId = ++attemptSeqRef.current;
     const targetId = incident.incident_id;
@@ -362,7 +386,7 @@ export function ApprovalPanel({
         );
         return;
       }
-      terminalResolvedRef.current = true;
+      markTerminalResolved();
       emitOutcome({
         incidentId: data.approved_from || targetId,
         kind: "approved",
@@ -388,6 +412,7 @@ export function ApprovalPanel({
       sendingRef.current ||
       busy ||
       isPlanUnavailable() ||
+      terminalResolvedRef.current ||
       reason.trim().length < 3
     ) {
       return;
@@ -450,7 +475,7 @@ export function ApprovalPanel({
         return;
       }
       resolvedOnServer = true;
-      terminalResolvedRef.current = true;
+      markTerminalResolved();
       emitOutcome({
         incidentId: targetId,
         kind: "rejected",
@@ -476,7 +501,7 @@ export function ApprovalPanel({
   };
 
   const checkStatus = async (): Promise<void> => {
-    if (checkingStatus || busy) return;
+    if (checkingStatus || busy || terminalResolvedRef.current) return;
     const attemptId = ++attemptSeqRef.current;
     setCheckingStatus(true);
     try {
@@ -627,7 +652,7 @@ export function ApprovalPanel({
         </p>
       )}
 
-      {failed && (
+      {(failed || (effectivePlanUnavailable && !terminalResolved)) && (
         <div
           style={{
             display: "flex",
@@ -644,9 +669,10 @@ export function ApprovalPanel({
               overflowWrap: "anywhere",
             }}
           >
-            {failed}
+            {failed ||
+              `The parked executable plan for ${incident.incident_id} is unavailable. Run Check status to confirm availability before approving or rejecting.`}
           </p>
-          {canCheckStatus && (
+          {(canCheckStatus || effectivePlanUnavailable) && !terminalResolved && (
             <div>
               <button
                 type="button"
@@ -735,7 +761,7 @@ export function ApprovalPanel({
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
             <button
               type="button"
-              disabled={busy || effectivePlanUnavailable}
+              disabled={busy || actionsLocked}
               onClick={() => void approve()}
               style={{
                 minHeight: 40,
@@ -796,14 +822,16 @@ export function ApprovalPanel({
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
             <button
               type="button"
-              disabled={busy || effectivePlanUnavailable || reason.trim().length < 3}
+              disabled={busy || actionsLocked || reason.trim().length < 3}
               onClick={() => void reject()}
               title={
-                effectivePlanUnavailable
-                  ? "Executable plan is unavailable"
-                  : reason.trim().length < 3
-                    ? "A rejection needs a reason"
-                    : undefined
+                terminalResolved
+                  ? "Decision already recorded"
+                  : effectivePlanUnavailable
+                    ? "Executable plan is unavailable"
+                    : reason.trim().length < 3
+                      ? "A rejection needs a reason"
+                      : undefined
               }
               style={{
                 minHeight: 40,
@@ -838,14 +866,16 @@ export function ApprovalPanel({
           <button
             ref={approveTriggerRef}
             type="button"
-            disabled={busy || !readToEnd || effectivePlanUnavailable}
+            disabled={busy || !readToEnd || actionsLocked}
             onClick={openApproveConfirmation}
             title={
-              effectivePlanUnavailable
-                ? "Executable plan is unavailable"
-                : readToEnd
-                  ? "Run the proposed repair"
-                  : "Read the plan first"
+              terminalResolved
+                ? "Decision already recorded"
+                : effectivePlanUnavailable
+                  ? "Executable plan is unavailable"
+                  : readToEnd
+                    ? "Run the proposed repair"
+                    : "Read the plan first"
             }
             style={{
               minHeight: 40,
@@ -861,12 +891,14 @@ export function ApprovalPanel({
           </button>
           <button
             type="button"
-            disabled={busy || effectivePlanUnavailable}
+            disabled={busy || actionsLocked}
             onClick={openRejectForm}
             title={
-              effectivePlanUnavailable
-                ? "Executable plan is unavailable"
-                : undefined
+              terminalResolved
+                ? "Decision already recorded"
+                : effectivePlanUnavailable
+                  ? "Executable plan is unavailable"
+                  : undefined
             }
             style={{
               minHeight: 40,
