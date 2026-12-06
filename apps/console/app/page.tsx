@@ -17,6 +17,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 
 import { ActionPlan } from "@/components/incident/ActionPlan";
 import { DiagnosisCard } from "@/components/incident/DiagnosisCard";
@@ -100,6 +101,7 @@ export default function OperationsPage() {
   const [openEvidence, setOpenEvidence] = useState("");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
+  const [runNotice, setRunNotice] = useState<{ project: string; runId: string } | null>(null);
   const [decisionNotices, setDecisionNotices] = useState<StoredDecisionNotice[]>([]);
   const [activeToast, setActiveToast] = useState<DecisionToastNotice | null>(null);
   const [focusNoticeId, setFocusNoticeId] = useState("");
@@ -159,8 +161,10 @@ export default function OperationsPage() {
 
   // Jump to a run when it STARTS (if in view), and otherwise pick the highest
   // priority incident inside the active filter so out-of-scope runs never hijack.
+  // Always honor an explicit deep-link or Back/Forward selection first.
   const followed = useRef("");
   useEffect(() => {
+    if (explicitTargetRef.current) return;
     const running = system?.running_incident_id;
     if (running && running !== followed.current) {
       followed.current = running;
@@ -169,12 +173,10 @@ export default function OperationsPage() {
         !system?.project ||
         projectKeyFor(system.project) === appFilter;
       if (matchesFilter) {
-        explicitTargetRef.current = "";
         setSelectedId(running);
         return;
       }
     }
-    if (explicitTargetRef.current) return;
     if (!selectedId && orderedFiltered.length > 0) {
       setSelectedId(orderedFiltered[0]?.incident_id ?? "");
     }
@@ -190,6 +192,9 @@ export default function OperationsPage() {
     (nextFilter: string): void => {
       explicitTargetRef.current = "";
       setAppFilter(nextFilter);
+      if (nextFilter === ALL_APPS || (runNotice && projectKeyFor(runNotice.project) === nextFilter)) {
+        setRunNotice(null);
+      }
       const nextFiltered = filterIncidentsByApp(incidents, nextFilter);
       if (selectedId && nextFiltered.some((i) => i.incident_id === selectedId)) {
         return;
@@ -197,7 +202,7 @@ export default function OperationsPage() {
       const { active, past } = partitionIncidents(nextFiltered);
       setSelectedId(active[0]?.incident_id ?? past[0]?.incident_id ?? "");
     },
-    [incidents, selectedId],
+    [incidents, selectedId, runNotice],
   );
 
   const openLinkedIncident = useCallback(
@@ -245,6 +250,7 @@ export default function OperationsPage() {
   const run = async (): Promise<void> => {
     setStarting(true);
     setStartError("");
+    setRunNotice(null);
     // try/finally: `api.POST` REJECTS when the control plane is down, and the
     // plain `setStarting(false)` after the await never ran - the button read
     // "Running" and stayed disabled until the page was reloaded.
@@ -262,7 +268,18 @@ export default function OperationsPage() {
         );
         return;
       }
-      setSelectedId(data.incident_id);
+      const targetProject = system?.project?.trim() ?? "";
+      const inScope =
+        appFilter === ALL_APPS ||
+        !targetProject ||
+        projectKeyFor(targetProject) === appFilter;
+      followed.current = data.incident_id;
+      if (inScope) {
+        explicitTargetRef.current = "";
+        setSelectedId(data.incident_id);
+      } else {
+        setRunNotice({ project: targetProject, runId: data.incident_id });
+      }
       refresh();
     } catch {
       setStartError("Could not start a run. Is the control plane up?");
@@ -313,20 +330,21 @@ export default function OperationsPage() {
     !inspected.verification &&
     !inspected.unwind;
 
+  const isTerminalOutcome = (kind: DecisionOutcome["kind"]): boolean =>
+    kind === "approved" || kind === "rejected" || kind === "reconciled";
+
   const recordOutcome = (
     outcome: DecisionOutcome,
     inlineToken?: string,
     preserveAwayVisibility = false,
+    fromStatusCheck = false,
   ): void => {
-    const isTerminal =
-      outcome.kind === "approved" ||
-      outcome.kind === "rejected" ||
-      outcome.kind === "reconciled";
+    const isTerminal = isTerminalOutcome(outcome.kind);
     const shownInlineOnActivePanel =
       !isTerminal &&
       Boolean(inlineToken) &&
       outcome.incidentId === selectedIdRef.current;
-    if (isTerminal && outcome.incidentId === selectedIdRef.current) {
+    if (isTerminal && !fromStatusCheck && outcome.incidentId === selectedIdRef.current) {
       setFocusNoticeId(outcome.incidentId);
     }
     if (outcome.kind === "approved") {
@@ -345,6 +363,15 @@ export default function OperationsPage() {
     }
     setDecisionNotices((prev) => {
       const existing = prev.find((item) => item.outcome.incidentId === outcome.incidentId);
+      // Do not allow a delayed/stale status-check result to overwrite or
+      // downgrade an already confirmed terminal decision for the same incident.
+      if (
+        existing &&
+        isTerminalOutcome(existing.outcome.kind) &&
+        (!isTerminal || fromStatusCheck)
+      ) {
+        return prev;
+      }
       const showWhileAway =
         isTerminal ||
         !shownInlineOnActivePanel ||
@@ -374,14 +401,19 @@ export default function OperationsPage() {
             data.status === "APPROVED"
               ? /fix runs as ([^\s;,.]+)/i.exec(data.outcome)
               : null;
-          recordOutcome({
-            incidentId,
-            kind: "reconciled",
-            status: sentence(data.status),
-            detail:
-              data.outcome || data.escalation_reason || "No further detail recorded.",
-            runId: match?.[1],
-          });
+          recordOutcome(
+            {
+              incidentId,
+              kind: "reconciled",
+              status: sentence(data.status),
+              detail:
+                data.outcome || data.escalation_reason || "No further detail recorded.",
+              runId: match?.[1],
+            },
+            undefined,
+            false,
+            true,
+          );
           refresh();
           refreshSystem();
           refreshSafety();
@@ -396,6 +428,7 @@ export default function OperationsPage() {
             },
             undefined,
             true,
+            true,
           );
         } else {
           recordOutcome(
@@ -407,6 +440,7 @@ export default function OperationsPage() {
               awaitingStill: true,
             },
             undefined,
+            true,
             true,
           );
         }
@@ -426,6 +460,7 @@ export default function OperationsPage() {
         awaitingStill: null,
       },
       undefined,
+      true,
       true,
     );
   };
@@ -670,6 +705,62 @@ export default function OperationsPage() {
               Run loop, mode, and live health probes still target{" "}
               <strong style={{ color: "var(--k-text)" }}>{system.project}</strong>.
             </p>
+          )}
+
+          {runNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-label={`Loop run started for ${runNotice.project}`}
+              className="k-sm"
+              style={{
+                margin: 0,
+                padding: "var(--k-space-2) var(--k-space-3)",
+                borderRadius: "var(--k-radius-md)",
+                border: "1px solid var(--k-border-strong)",
+                background: "var(--k-surface-raised)",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "var(--k-space-2)",
+              }}
+            >
+              <span style={{ overflowWrap: "anywhere" }}>
+                Started loop run <span className="k-mono-sm">{runNotice.runId}</span>{" "}
+                for configured target <strong>{runNotice.project}</strong> (keeping your{" "}
+                {projectLabelFor(appFilter)} view intact).
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--k-space-2)" }}>
+                <Link
+                  href={`/?incident=${encodeURIComponent(runNotice.runId)}`}
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    setRunNotice(null);
+                    openLinkedIncident(runNotice.runId);
+                  }}
+                  className="k-sm"
+                  style={{ fontWeight: 600 }}
+                >
+                  Open run {runNotice.runId}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setRunNotice(null)}
+                  className="k-xs"
+                  style={{
+                    minHeight: 32,
+                    padding: "0 10px",
+                    borderRadius: "var(--k-radius-sm)",
+                    border: "1px solid var(--k-border)",
+                    background: "var(--k-surface)",
+                    color: "var(--k-text-muted)",
+                  }}
+                >
+                  Dismiss
+                </button>
+              </span>
+            </div>
           )}
 
           {startError && (

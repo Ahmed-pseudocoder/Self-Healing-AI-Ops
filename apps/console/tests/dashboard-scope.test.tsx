@@ -577,4 +577,168 @@ describe("dashboard hierarchy, All Apps filter, and cross-project selection", ()
       vi.useRealTimers();
     }
   });
+
+  it("preserves explicit deep-link and Back/Forward incident selection when a system poll reports another running incident", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const incA = makeDetail("INC-DEEP-A", "simple-rag", "RESOLVED", { fault_class: "F06" });
+      const incB = makeDetail("INC-RUN-B", "simple-rag", "RUNNING", { fault_class: "F01" });
+      const incC = makeDetail("INC-RUN-C", "simple-rag", "RUNNING", { fault_class: "F07" });
+      const rows = [
+        makeSummary("INC-DEEP-A", "simple-rag", "RESOLVED", "F06"),
+        makeSummary("INC-RUN-B", "simple-rag", "RUNNING", "F01"),
+        makeSummary("INC-RUN-C", "simple-rag", "RUNNING", "F07"),
+      ];
+      let sysRunningId = "";
+
+      GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+        if (path === "/v1/system") {
+          return Promise.resolve({
+            data: { ...fx.system, loop_running: Boolean(sysRunningId), running_incident_id: sysRunningId },
+            error: undefined,
+          });
+        }
+        if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+        if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+        if (path === "/v1/auto-check") {
+          return Promise.resolve({
+            data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+            error: undefined,
+          });
+        }
+        if (path === "/v1/incidents") return Promise.resolve({ data: rows, error: undefined });
+        if (path === "/v1/incidents/{incident_id}") {
+          const id = init?.params?.path?.incident_id;
+          if (id === "INC-RUN-B") return Promise.resolve({ data: incB, error: undefined });
+          if (id === "INC-RUN-C") return Promise.resolve({ data: incC, error: undefined });
+          return Promise.resolve({ data: incA, error: undefined });
+        }
+        if (path === "/v1/incidents/{incident_id}/events") {
+          return Promise.resolve({ data: [], error: undefined });
+        }
+        return Promise.resolve({ data: undefined, error: undefined });
+      });
+
+      // 1. Initial deep-link to INC-DEEP-A, followed by /v1/system poll reporting INC-RUN-B
+      window.history.replaceState({}, "", "/?incident=INC-DEEP-A");
+      render(<OperationsPage />);
+      expect(await screen.findByTitle(/INC-DEEP-A/)).toBeInTheDocument();
+
+      sysRunningId = "INC-RUN-B";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+
+      // Explicit deep-link stays intact; INC-RUN-B does not hijack selection
+      expect(screen.getByTitle(/INC-DEEP-A/)).toBeInTheDocument();
+      expect(screen.queryByTitle(/INC-RUN-B/)).not.toBeInTheDocument();
+      expect(window.location.search).toBe("?incident=INC-DEEP-A");
+
+      // 2. Back/Forward popstate to INC-DEEP-A followed by /v1/system reporting INC-RUN-C
+      window.history.pushState({}, "", "/?incident=INC-RUN-B");
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(await screen.findByTitle(/INC-RUN-B/)).toBeInTheDocument();
+
+      window.history.pushState({}, "", "/?incident=INC-DEEP-A");
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(await screen.findByTitle(/INC-DEEP-A/)).toBeInTheDocument();
+
+      sysRunningId = "INC-RUN-C";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+      expect(screen.getByTitle(/INC-DEEP-A/)).toBeInTheDocument();
+      expect(screen.queryByTitle(/INC-RUN-C/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps app B filter and inspected incident intact when Run loop starts a run for configured target A across POST and system poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    try {
+      const list: IncidentSummary[] = [
+        makeSummary("INC-A-1", "simple-rag", "RESOLVED", "F06"),
+        makeSummary("INC-B-1", "checkout-rag", "RESOLVED", "F01"),
+      ];
+      const details: Record<string, Incident> = {
+        "INC-A-1": makeDetail("INC-A-1", "simple-rag", "RESOLVED", { fault_class: "F06" }),
+        "INC-B-1": makeDetail("INC-B-1", "checkout-rag", "RESOLVED", { fault_class: "F01" }),
+        "INC-A-NEW": makeDetail("INC-A-NEW", "simple-rag", "RUNNING", { fault_class: "F06" }),
+      };
+      let runningId = "";
+
+      GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+        if (path === "/v1/system") {
+          return Promise.resolve({
+            data: { ...fx.system, project: "simple-rag", loop_running: Boolean(runningId), running_incident_id: runningId },
+            error: undefined,
+          });
+        }
+        if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+        if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+        if (path === "/v1/auto-check") {
+          return Promise.resolve({
+            data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+            error: undefined,
+          });
+        }
+        if (path === "/v1/incidents") return Promise.resolve({ data: list, error: undefined });
+        if (path === "/v1/incidents/{incident_id}") {
+          const id = init?.params?.path?.incident_id ?? "";
+          return Promise.resolve({ data: details[id], error: undefined });
+        }
+        if (path === "/v1/incidents/{incident_id}/events") {
+          return Promise.resolve({ data: [], error: undefined });
+        }
+        return Promise.resolve({ data: undefined, error: undefined });
+      });
+
+      POST.mockImplementationOnce(() => {
+        runningId = "INC-A-NEW";
+        list.unshift(makeSummary("INC-A-NEW", "simple-rag", "RUNNING", "F06"));
+        return Promise.resolve({
+          data: {
+            incident_id: "INC-A-NEW",
+            started_at: "2026-10-16T11:10:00+00:00",
+            mode: "APPROVAL",
+            rca_enabled: true,
+            approved_from: "",
+          },
+          error: undefined,
+        });
+      });
+
+      render(<OperationsPage />);
+      expect(await screen.findByTitle(/INC-A-1 · backend/, {}, { timeout: 4000 })).toBeInTheDocument();
+      const appSelect = screen.getByRole("combobox", { name: "Filter incidents by app" });
+      await user.selectOptions(appSelect, "checkout-rag");
+      expect(await screen.findByTitle(/INC-B-1 · backend/, {}, { timeout: 4000 })).toBeInTheDocument();
+
+      // Start Run loop for configured target simple-rag while viewing checkout-rag
+      await user.click(screen.getByRole("button", { name: "Run loop" }));
+
+      // Acknowledgment identifies configured target simple-rag and INC-A-NEW while keeping checkout-rag + INC-B-1
+      const ack = await screen.findByRole("status", { name: /Loop run started/ });
+      expect(ack).toHaveTextContent(/simple-rag/);
+      expect(ack).toHaveTextContent(/INC-A-NEW/);
+      expect(appSelect).toHaveValue("checkout-rag");
+      expect(screen.getByRole("heading", { level: 1, name: /F01 Primary LLM endpoint outage/ })).toBeInTheDocument();
+      expect(screen.getByTitle(/INC-B-1 · backend/)).toBeInTheDocument();
+
+      // Subsequent /v1/system poll reporting running_incident_id: "INC-A-NEW" also keeps checkout-rag + INC-B-1 intact
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_100);
+      });
+      expect(appSelect).toHaveValue("checkout-rag");
+      expect(screen.getByTitle(/INC-B-1 · backend/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

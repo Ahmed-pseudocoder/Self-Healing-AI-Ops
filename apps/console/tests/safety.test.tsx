@@ -1694,6 +1694,227 @@ describe("approval panel", () => {
     ).toHaveTextContent(/INC-110233 status is Approved/);
     expect(within(inspector).getByRole("link", { name: /Open follow-up run INC-110299/ })).toBeInTheDocument();
   });
+
+  it("does not let a pending status check overwrite a newer confirmed decision or restore Check status", async () => {
+    const user = userEvent.setup();
+    let awaitingA: Incident = { ...fx.awaitingIncident, incident_id: "INC-110233" };
+    const awaitingB: Incident = {
+      ...fx.awaitingIncident,
+      incident_id: "INC-220400",
+      fault_class: "F01",
+      fault_name: "endpoint_outage",
+      planned_action: "switch_llm_endpoint",
+      action: {
+        ...fx.awaitingIncident.action!,
+        incident_id: "INC-220400",
+        action: "switch_llm_endpoint",
+      },
+    };
+    const rows: IncidentSummary[] = [
+      {
+        incident_id: "INC-110233",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: awaitingA.detected_at,
+        resolved_at: "",
+        fault_class: "F06",
+        fault_name: "retrieval_collapse",
+        service: "backend",
+        diagnosed_by: "llm_rca",
+        outcome: awaitingA.outcome,
+      },
+      {
+        incident_id: "INC-220400",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: "2026-10-16T12:04:00+00:00",
+        resolved_at: "",
+        fault_class: "F01",
+        fault_name: "endpoint_outage",
+        service: "backend",
+        diagnosed_by: "deterministic",
+        outcome: awaitingB.outcome,
+      },
+    ];
+
+    type GetDeferred = {
+      resolve: (v: unknown) => void;
+      reject: (e: Error) => void;
+    };
+    let checkDeferred: GetDeferred | null = null;
+    let trapNextStatusCheck = false;
+
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/auto-check") {
+        return Promise.resolve({
+          data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents") return Promise.resolve({ data: rows, error: undefined });
+      if (path === "/v1/incidents/{incident_id}") {
+        const id = init?.params?.path?.incident_id;
+        if (id === "INC-110233" && trapNextStatusCheck) {
+          trapNextStatusCheck = false;
+          return new Promise((resolve, reject) => {
+            checkDeferred = { resolve, reject };
+          });
+        }
+        return Promise.resolve({ data: id === "INC-220400" ? awaitingB : awaitingA, error: undefined });
+      }
+      if (path === "/v1/incidents/{incident_id}/events") {
+        return Promise.resolve({ data: [], error: undefined });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    // Establish initial uncertain warning on A via A -> B -> return to A
+    let rejectFirstA: (e: Error) => void = () => {};
+    POST.mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectFirstA = reject; }),
+    );
+    const first = render(<OperationsPage />);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText(/^rollback_config:/);
+
+    const planA = within(inspector).getByLabelText(/Proposed plan/);
+    makeScrollable(planA, true);
+    fireEvent.scroll(planA);
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector).getByRole("button", { name: "Confirm approval" }));
+
+    const stream = screen.getByRole("heading", { name: "Incidents" }).closest("section")!;
+    await user.click(within(stream).getByRole("button", { name: /INC-220400/ }));
+    await within(inspector).findByText(/^switch_llm_endpoint:/);
+    await act(async () => {
+      rejectFirstA(new TypeError("network reset"));
+    });
+    expect(
+      await within(inspector).findByRole("alert", { name: /Decision update for INC-110233/ }),
+    ).toBeInTheDocument();
+
+    // Return to A: both warning (with Check status) and remounted ApprovalPanel are present.
+    await user.click(within(stream).getByRole("button", { name: /INC-110233/ }));
+    await within(inspector).findByText(/^rollback_config:/);
+    trapNextStatusCheck = true;
+    await user.click(within(inspector).getByRole("button", { name: "Check status for INC-110233" }));
+
+    // While status-check GET is pending, approve A from the remounted ApprovalPanel.
+    awaitingA = {
+      ...awaitingA,
+      status: "APPROVED",
+      awaiting_approval: false,
+      outcome: "approved by the operator; the fix runs as INC-110299",
+    };
+    POST.mockResolvedValueOnce({
+      data: {
+        incident_id: "INC-110299",
+        started_at: "2026-10-16T11:08:00+00:00",
+        mode: "APPROVAL",
+        rca_enabled: true,
+        approved_from: "INC-110233",
+      },
+      error: undefined,
+    });
+    const planReturn = within(inspector).getByLabelText(/Proposed plan/);
+    makeScrollable(planReturn, true);
+    fireEvent.scroll(planReturn);
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector).getByRole("button", { name: "Confirm approval" }));
+
+    const confirmedCard = await within(inspector).findByRole("status", {
+      name: /Decision update for INC-110233/,
+    });
+    expect(within(confirmedCard).getByRole("link", { name: /Open follow-up run INC-110299/ })).toBeInTheDocument();
+
+    // Now the older status-check GET fails -> must NOT overwrite confirmation or restore Check status
+    await act(async () => {
+      checkDeferred?.reject(new TypeError("late status check failed"));
+    });
+    const preserved = within(inspector).getByRole("status", {
+      name: /Decision update for INC-110233/,
+    });
+    expect(preserved).toHaveTextContent(/Approval recorded for INC-110233/);
+    expect(within(preserved).getByRole("link", { name: /Open follow-up run INC-110299/ })).toBeInTheDocument();
+    expect(within(inspector).queryByRole("button", { name: "Check status for INC-110233" })).not.toBeInTheDocument();
+    expect(within(inspector).queryByText(/Cannot reach the Kavach control plane to confirm/)).not.toBeInTheDocument();
+
+    // Also test stale awaiting resolution after confirmation (still keeps confirmation & leaves B untouched)
+    first.unmount();
+    awaitingA = { ...fx.awaitingIncident, incident_id: "INC-110233" };
+    let rejectFirstA2: (e: Error) => void = () => {};
+    POST.mockReset().mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectFirstA2 = reject; }),
+    );
+    checkDeferred = null;
+    trapNextStatusCheck = false;
+    render(<OperationsPage />);
+    const inspector2 = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector2).findByText(/^rollback_config:/);
+    const p1 = within(inspector2).getByLabelText(/Proposed plan/);
+    makeScrollable(p1, true);
+    fireEvent.scroll(p1);
+    await waitFor(() =>
+      expect(within(inspector2).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector2).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector2).getByRole("button", { name: "Confirm approval" }));
+
+    const stream2 = screen.getByRole("heading", { name: "Incidents" }).closest("section")!;
+    await user.click(within(stream2).getByRole("button", { name: /INC-220400/ }));
+    await within(inspector2).findByText(/^switch_llm_endpoint:/);
+    await act(async () => {
+      rejectFirstA2(new TypeError("network reset"));
+    });
+    await within(inspector2).findByRole("alert", { name: /Decision update for INC-110233/ });
+
+    await user.click(within(stream2).getByRole("button", { name: /INC-110233/ }));
+    await within(inspector2).findByText(/^rollback_config:/);
+    trapNextStatusCheck = true;
+    await user.click(within(inspector2).getByRole("button", { name: "Check status for INC-110233" }));
+
+    awaitingA = {
+      ...awaitingA,
+      status: "APPROVED",
+      awaiting_approval: false,
+      outcome: "approved by the operator; the fix runs as INC-110300",
+    };
+    POST.mockResolvedValueOnce({
+      data: {
+        incident_id: "INC-110300",
+        started_at: "2026-10-16T11:09:00+00:00",
+        mode: "APPROVAL",
+        rca_enabled: true,
+        approved_from: "INC-110233",
+      },
+      error: undefined,
+    });
+    const p2 = within(inspector2).getByLabelText(/Proposed plan/);
+    makeScrollable(p2, true);
+    fireEvent.scroll(p2);
+    await waitFor(() =>
+      expect(within(inspector2).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector2).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector2).getByRole("button", { name: "Confirm approval" }));
+    await within(inspector2).findByRole("link", { name: /Open follow-up run INC-110300/ });
+
+    // Stale awaiting resolution after confirmation -> ignored cleanly
+    await act(async () => {
+      checkDeferred?.resolve({ data: fx.awaitingIncident, error: undefined });
+    });
+    expect(within(inspector2).getByRole("link", { name: /Open follow-up run INC-110300/ })).toBeInTheDocument();
+    expect(within(inspector2).queryByRole("button", { name: "Check status for INC-110233" })).not.toBeInTheDocument();
+  });
 });
 
 // --- fleet readouts ---------------------------------------------------------
