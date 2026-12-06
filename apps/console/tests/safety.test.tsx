@@ -797,7 +797,11 @@ describe("approval panel", () => {
         if (path === "/v1/incidents/{incident_id}/events") {
           return Promise.resolve({ data: [], error: undefined });
         }
-        return Promise.resolve({ data: undefined, error: undefined });
+        return Promise.resolve({
+        data: undefined,
+        error: undefined,
+        response: new Response(null, { status: 204 }),
+      });
       });
     };
 
@@ -895,7 +899,11 @@ describe("approval panel", () => {
         escalation_reason: "rejected by operator: expected change",
         outcome: "not executed; the operator refused the plan",
       };
-      return Promise.resolve({ data: undefined, error: undefined });
+      return Promise.resolve({
+        data: undefined,
+        error: undefined,
+        response: new Response(null, { status: 204 }),
+      });
     });
 
     await user.click(within(inspector2).getByRole("button", { name: "Reject" }));
@@ -1038,7 +1046,11 @@ describe("approval panel", () => {
     expect(within(inspector).getByRole("link", { name: /Open follow-up run INC-110299/ })).toBeInTheDocument();
 
     // 2. Reject toast works on B and omits double announcement
-    POST.mockResolvedValueOnce({ data: undefined, error: undefined });
+    POST.mockResolvedValueOnce({
+      data: undefined,
+      error: undefined,
+      response: new Response(null, { status: 204 }),
+    });
     await user.click(within(inspector).getByRole("button", { name: "Reject repair" }));
     const rejToastRegion = await screen.findByRole("region", { name: "Recent notifications" });
     expect(within(rejToastRegion).getByRole("status")).toHaveTextContent(
@@ -1453,6 +1465,234 @@ describe("approval panel", () => {
     expect(await screen.findByRole("status", { name: /Decision update for INC-110233/ })).toHaveTextContent(
       /INC-110233 status is Escalated/,
     );
+  });
+
+  it("uses HTTP status for reject success: fails on empty-body 500, reconciles empty-body 409, and confirms 204", async () => {
+    const user = userEvent.setup();
+    const onDecided = vi.fn();
+    const onOutcome = vi.fn();
+
+    // Empty-body 500 must NOT emit rejection-success notice or call onDecided
+    POST.mockResolvedValueOnce({
+      data: undefined,
+      error: undefined,
+      response: new Response(null, { status: 500 }),
+    });
+    const first = render(
+      <ApprovalPanel
+        incident={fx.awaitingIncident}
+        onDecided={onDecided}
+        onOutcome={onOutcome}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    await user.type(screen.getByLabelText(/Why are you refusing/), "server error test");
+    await user.click(screen.getByRole("button", { name: "Reject repair" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/refused the rejection.*HTTP 500/);
+    expect(onDecided).not.toHaveBeenCalled();
+    expect(onOutcome).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "rejected" }), expect.anything());
+    expect(screen.getByLabelText(/Why are you refusing/)).toHaveValue("server error test");
+
+    // Empty-body 409 reconciles via read-only GET rather than claiming rejection
+    POST.mockResolvedValueOnce({
+      data: undefined,
+      error: undefined,
+      response: new Response(null, { status: 409 }),
+    });
+    GET.mockResolvedValueOnce({ data: fx.awaitingIncident, error: undefined });
+    await user.click(screen.getByRole("button", { name: "Reject repair" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/still awaiting approval/);
+    expect(onDecided).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Check status" })).toBeInTheDocument();
+    first.unmount();
+
+    // True 204 No Content succeeds cleanly
+    POST.mockResolvedValueOnce({
+      data: undefined,
+      error: undefined,
+      response: new Response(null, { status: 204 }),
+    });
+    render(
+      <ApprovalPanel
+        incident={fx.awaitingIncident}
+        onDecided={onDecided}
+        onOutcome={onOutcome}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    await user.type(screen.getByLabelText(/Why are you refusing/), "confirmed 204 refusal");
+    await user.click(screen.getByRole("button", { name: "Reject repair" }));
+    await waitFor(() =>
+      expect(onOutcome).toHaveBeenCalledWith(
+        { incidentId: "INC-110233", kind: "rejected" },
+        expect.anything(),
+      ),
+    );
+    expect(onDecided).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats AWAITING_APPROVAL with awaiting_approval=false as an unavailable plan in both ApprovalPanel and dashboard checkOutcomeStatus", async () => {
+    const user = userEvent.setup();
+    const missingPlanIncident: Incident = {
+      ...fx.awaitingIncident,
+      status: "AWAITING_APPROVAL",
+      awaiting_approval: false,
+    };
+
+    // 1. Entry point A: ApprovalPanel.reconcileStatus (after lost POST response)
+    POST.mockRejectedValueOnce(new TypeError("network reset"));
+    GET.mockResolvedValueOnce({ data: missingPlanIncident, error: undefined });
+    const panelOutcomes: unknown[] = [];
+    const onDecided = vi.fn();
+    const panelView = render(
+      <ApprovalPanel
+        incident={fx.awaitingIncident}
+        onDecided={onDecided}
+        onOutcome={(o) => panelOutcomes.push(o)}
+      />,
+    );
+    const plan = screen.getByLabelText(/Proposed plan/);
+    makeScrollable(plan, true);
+    fireEvent.scroll(plan);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Approve repair" }));
+    await user.click(screen.getByRole("button", { name: "Confirm approval" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/still recorded as awaiting approval/i);
+    expect(alert).toHaveTextContent(/executable plan is unavailable/i);
+    expect(alert).toHaveTextContent(/control-plane/i);
+    expect(screen.getByRole("button", { name: "Check status" })).toBeInTheDocument();
+    expect(screen.queryByText(/Recorded decision status/)).not.toBeInTheDocument();
+    expect(onDecided).not.toHaveBeenCalled();
+    expect(POST).toHaveBeenCalledTimes(1);
+    panelView.unmount();
+
+    // 2. Entry point B: Dashboard checkOutcomeStatus (after panel unmounts on switch)
+    const awaitingA: Incident = { ...fx.awaitingIncident, incident_id: "INC-110233" };
+    const awaitingB: Incident = {
+      ...fx.awaitingIncident,
+      incident_id: "INC-220400",
+      fault_class: "F01",
+      fault_name: "endpoint_outage",
+      planned_action: "switch_llm_endpoint",
+      action: {
+        ...fx.awaitingIncident.action!,
+        incident_id: "INC-220400",
+        action: "switch_llm_endpoint",
+      },
+    };
+    const rows: IncidentSummary[] = [
+      {
+        incident_id: "INC-110233",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: awaitingA.detected_at,
+        resolved_at: "",
+        fault_class: "F06",
+        fault_name: "retrieval_collapse",
+        service: "backend",
+        diagnosed_by: "llm_rca",
+        outcome: awaitingA.outcome,
+      },
+      {
+        incident_id: "INC-220400",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: "2026-10-16T12:04:00+00:00",
+        resolved_at: "",
+        fault_class: "F01",
+        fault_name: "endpoint_outage",
+        service: "backend",
+        diagnosed_by: "deterministic",
+        outcome: awaitingB.outcome,
+      },
+    ];
+    let checkPhase: "still" | "missing" | "confirmed" = "still";
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/auto-check") {
+        return Promise.resolve({
+          data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents") return Promise.resolve({ data: rows, error: undefined });
+      if (path === "/v1/incidents/{incident_id}") {
+        const id = init?.params?.path?.incident_id;
+        if (id === "INC-220400") return Promise.resolve({ data: awaitingB, error: undefined });
+        if (checkPhase === "missing") return Promise.resolve({ data: missingPlanIncident, error: undefined });
+        if (checkPhase === "confirmed") {
+          return Promise.resolve({
+            data: {
+              ...awaitingA,
+              status: "APPROVED",
+              awaiting_approval: false,
+              outcome: "approved by the operator; the fix runs as INC-110299",
+            },
+            error: undefined,
+          });
+        }
+        return Promise.resolve({ data: awaitingA, error: undefined });
+      }
+      if (path === "/v1/incidents/{incident_id}/events") {
+        return Promise.resolve({ data: [], error: undefined });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+
+    let rejectPost: (err: Error) => void = () => {};
+    POST.mockReset().mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectPost = reject; }),
+    );
+    render(<OperationsPage />);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText(/^rollback_config:/);
+    const dashPlan = within(inspector).getByLabelText(/Proposed plan/);
+    makeScrollable(dashPlan, true);
+    fireEvent.scroll(dashPlan);
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    await user.click(within(inspector).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector).getByRole("button", { name: "Confirm approval" }));
+
+    const stream = screen.getByRole("heading", { name: "Incidents" }).closest("section")!;
+    await user.click(within(stream).getByRole("button", { name: /INC-220400/ }));
+    await within(inspector).findByText(/^switch_llm_endpoint:/);
+
+    await act(async () => {
+      rejectPost(new TypeError("network reset"));
+    });
+
+    const dashAlert = await within(inspector).findByRole("alert", {
+      name: /Decision update for INC-110233/,
+    });
+    checkPhase = "missing";
+    await user.click(within(dashAlert).getByRole("button", { name: "Check status for INC-110233" }));
+
+    await waitFor(() => {
+      const updated = within(inspector).getByRole("alert", {
+        name: /Decision update for INC-110233/,
+      });
+      expect(updated).toHaveTextContent(/still recorded as awaiting approval/i);
+      expect(updated).toHaveTextContent(/executable plan is unavailable/i);
+      expect(within(updated).getByRole("button", { name: "Check status for INC-110233" })).toBeInTheDocument();
+    });
+    expect(within(inspector).queryByText(/Recorded decision status for INC-110233/)).not.toBeInTheDocument();
+
+    // Genuine confirmation later still succeeds normally
+    checkPhase = "confirmed";
+    await user.click(within(inspector).getByRole("button", { name: "Check status for INC-110233" }));
+    expect(
+      await within(inspector).findByRole("status", { name: /Decision update for INC-110233/ }),
+    ).toHaveTextContent(/INC-110233 status is Approved/);
+    expect(within(inspector).getByRole("link", { name: /Open follow-up run INC-110299/ })).toBeInTheDocument();
   });
 });
 

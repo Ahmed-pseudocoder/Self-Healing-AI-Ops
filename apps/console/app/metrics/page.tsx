@@ -208,7 +208,11 @@ export default function MetricsPage() {
         ) : alerts.data === null ? (
           <Empty>Gate alerts unavailable while the control plane is unreachable.</Empty>
         ) : alerts.data.length === 0 ? (
-          <Empty>Nothing is firing. The gate would permit a repair right now.</Empty>
+          <Empty>
+            {alerts.stale
+              ? "No alerts were present in the last successful reading. Current alert state is unknown."
+              : "No active alerts reported."}
+          </Empty>
         ) : (
           <ul
             style={{

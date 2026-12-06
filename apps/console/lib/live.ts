@@ -177,9 +177,12 @@ export type PolledState<T> = {
  * `fetcher` must be stable (module level or useCallback), or every render
  * restarts the timer.
  */
+const DEFAULT_POLL_TIMEOUT_MS = 12_000;
+
 export function usePolled<T>(
-  fetcher: () => Promise<{ data?: T; error?: unknown }>,
+  fetcher: (signal?: AbortSignal) => Promise<{ data?: T; error?: unknown }>,
   everyMs: number,
+  timeoutMs = DEFAULT_POLL_TIMEOUT_MS,
 ): PolledState<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
@@ -191,16 +194,60 @@ export function usePolled<T>(
     let cancelled = false;
     let requestSeq = 0;
     let currentPending = false;
+    let activeTimeout: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
+
+    const clearActive = (): void => {
+      if (activeTimeout !== null) {
+        clearTimeout(activeTimeout);
+        activeTimeout = null;
+      }
+      if (activeController) {
+        activeController.abort();
+        activeController = null;
+      }
+    };
+
     setLoading(true);
     const run = (): void => {
+      clearActive();
       const seq = ++requestSeq;
       currentPending = true;
+      let timedOut = false;
+      const controller =
+        typeof AbortController !== "undefined" ? new AbortController() : null;
+      activeController = controller;
+      const attemptTimeout = setTimeout(() => {
+        if (cancelled || seq !== requestSeq) return;
+        timedOut = true;
+        currentPending = false;
+        activeTimeout = null;
+        if (activeController === controller) {
+          controller?.abort();
+          activeController = null;
+        }
+        setLoading(false);
+        setFailed(true);
+      }, timeoutMs);
+      activeTimeout = attemptTimeout;
+
       // Two handlers: `api.GET` REJECTS when the server is down (see
       // useLoadUntilReady below for the bug that taught this). Only the latest
-      // issued request may commit so overlapping polls cannot undo recovery.
-      fetcher().then(
+      // issued, non-timed-out request may commit so slow or overlapping polls
+      // cannot block recovery or overwrite newer results.
+      fetcher(controller?.signal).then(
         (r) => {
-          if (seq === requestSeq) currentPending = false;
+          if (timedOut) return;
+          if (seq === requestSeq) {
+            currentPending = false;
+            if (activeTimeout === attemptTimeout) {
+              clearTimeout(attemptTimeout);
+              activeTimeout = null;
+            }
+            if (activeController === controller) {
+              activeController = null;
+            }
+          }
           if (cancelled || seq !== requestSeq) return;
           setLoading(false);
           if (r.data !== undefined) {
@@ -212,7 +259,17 @@ export function usePolled<T>(
           }
         },
         () => {
-          if (seq === requestSeq) currentPending = false;
+          if (timedOut) return;
+          if (seq === requestSeq) {
+            currentPending = false;
+            if (activeTimeout === attemptTimeout) {
+              clearTimeout(attemptTimeout);
+              activeTimeout = null;
+            }
+            if (activeController === controller) {
+              activeController = null;
+            }
+          }
           if (cancelled || seq !== requestSeq) return;
           setLoading(false);
           setFailed(true);
@@ -228,8 +285,9 @@ export function usePolled<T>(
       cancelled = true;
       runRef.current = () => {};
       clearInterval(timer);
+      clearActive();
     };
-  }, [fetcher, everyMs]);
+  }, [fetcher, everyMs, timeoutMs]);
 
   const refresh = useCallback(() => {
     runRef.current();

@@ -369,7 +369,7 @@ export default function OperationsPage() {
         params: { path: { incident_id: incidentId } },
       });
       if (!err && data) {
-        if (!data.awaiting_approval || data.status !== "AWAITING_APPROVAL") {
+        if (data.status !== "AWAITING_APPROVAL") {
           const match =
             data.status === "APPROVED"
               ? /fix runs as ([^\s;,.]+)/i.exec(data.outcome)
@@ -385,6 +385,18 @@ export default function OperationsPage() {
           refresh();
           refreshSystem();
           refreshSafety();
+        } else if (!data.awaiting_approval) {
+          recordOutcome(
+            {
+              incidentId,
+              kind: "uncertain",
+              attempted: "approve",
+              detail: `${incidentId} is still recorded as awaiting approval, but its parked executable plan is unavailable. Use control-plane recovery without replaying the write; you can re-check status read-only.`,
+              awaitingStill: false,
+            },
+            undefined,
+            true,
+          );
         } else {
           recordOutcome(
             {

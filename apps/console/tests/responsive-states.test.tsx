@@ -450,4 +450,112 @@ describe("phase 5 data states, retained readings, and in-place recovery", () => 
       vi.useRealTimers();
     }
   });
+
+  it("handles fresh empty alerts, retained empty alerts on refresh failure, and recovery on /metrics", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    try {
+      let alertMode: "empty" | "fail" | "firing" = "empty";
+      GET.mockImplementation((path: string) => {
+        if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+        if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+        if (path === "/v1/incidents") return Promise.resolve({ data: fx.summaries, error: undefined });
+        if (path === "/v1/llm-calls") return Promise.resolve({ data: [], error: undefined });
+        if (path === "/v1/alerts") {
+          if (alertMode === "fail") return Promise.reject(new TypeError("Failed to fetch"));
+          if (alertMode === "firing") {
+            return Promise.resolve({
+              data: [{ id: "a3", severity: "warning", title: "Breaker open", detail: "cooldown", action: "wait" }],
+              error: undefined,
+            });
+          }
+          return Promise.resolve({ data: [], error: undefined });
+        }
+        return Promise.resolve({ data: undefined, error: undefined });
+      });
+
+      render(<MetricsPage />);
+      expect(await screen.findByText("No active alerts reported.")).toBeInTheDocument();
+      expect(screen.queryByText(/The gate would permit a repair right now/)).not.toBeInTheDocument();
+
+      alertMode = "fail";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_100);
+      });
+      const retainedAlert = await screen.findByText(/Retained reading · captured/);
+      expect(retainedAlert.closest('[role="alert"]')).toHaveTextContent(/Scope: safety-gate alerts/);
+      expect(
+        screen.getByText("No alerts were present in the last successful reading. Current alert state is unknown."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("No active alerts reported.")).not.toBeInTheDocument();
+
+      alertMode = "firing";
+      await user.click(
+        within(retainedAlert.closest('[role="alert"]') as HTMLElement).getByRole("button", {
+          name: "Retry now",
+        }),
+      );
+      expect(await screen.findByText("Breaker open")).toBeInTheDocument();
+      expect(screen.queryByText(/Retained reading · captured/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds hung usePolled requests with cancellation, releases pending state for automatic recovery, and ignores late completion after timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      let call = 0;
+      let stalledResolve: ((v: { data?: string[]; error?: unknown }) => void) | null = null;
+      const signals: Array<AbortSignal | undefined> = [];
+      const fetcher = vi.fn((signal?: AbortSignal) => {
+        signals.push(signal);
+        const n = ++call;
+        if (n === 1) {
+          return new Promise<{ data?: string[]; error?: unknown }>((resolve) => {
+            stalledResolve = resolve;
+          });
+        }
+        return Promise.resolve({ data: [`recovered-v${n}`], error: undefined });
+      });
+
+      const { result, unmount } = renderHook(() => usePolled(fetcher, 5_000));
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(signals[0]?.aborted).toBe(false);
+      expect(result.current.loading).toBe(true);
+
+      // At 5s and 10s, the hung request is still within its bounded wait -> interval ticks skip.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      // Bounded timeout (~12s) aborts signal, releases pending guard, and surfaces failure instead of infinite loading.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_500);
+      });
+      expect(signals[0]?.aborted).toBe(true);
+      expect(result.current.loading).toBe(false);
+      expect(result.current.failed).toBe(true);
+
+      // Next interval tick at 15s issues a fresh poll and recovers cleanly.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_500);
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(result.current.data).toEqual(["recovered-v2"]);
+      expect(result.current.failed).toBe(false);
+
+      // Late completion of stalled request #1 after timeout & recovery must not overwrite recovered data.
+      await act(async () => {
+        stalledResolve?.({ data: ["stale-v1-after-timeout"], error: undefined });
+      });
+      expect(result.current.data).toEqual(["recovered-v2"]);
+      expect(result.current.failed).toBe(false);
+
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

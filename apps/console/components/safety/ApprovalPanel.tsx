@@ -170,7 +170,7 @@ export function ApprovalPanel({
         params: { path: { incident_id: targetId } },
       });
       if (!error && data) {
-        if (!data.awaiting_approval || data.status !== "AWAITING_APPROVAL") {
+        if (data.status !== "AWAITING_APPROVAL") {
           const detail =
             data.outcome || data.escalation_reason || "No further detail recorded.";
           emitOutcome({
@@ -184,6 +184,20 @@ export function ApprovalPanel({
           setCanCheckStatus(false);
           onDecided();
           return true;
+        }
+        if (!data.awaiting_approval) {
+          const missingMsg =
+            `${contextPrefix} ${targetId} is still recorded as awaiting approval, but its parked executable plan is unavailable. Use control-plane recovery without replaying the decision; you can run a read-only status check again.`;
+          setFailed(missingMsg);
+          setCanCheckStatus(true);
+          emitOutcome({
+            incidentId: targetId,
+            kind: "uncertain",
+            attempted,
+            detail: missingMsg,
+            awaitingStill: false,
+          });
+          return false;
         }
         const pendingMsg =
           `${contextPrefix} A read-only check shows ${targetId} is still awaiting approval. Check status again before retrying.`;
@@ -327,7 +341,7 @@ export function ApprovalPanel({
           body: { reason },
         },
       );
-      if (error) {
+      if (error || !response?.ok) {
         const detail = extractErrorDetail(error);
         if (response?.status === 409) {
           resolvedOnServer = await reconcileStatus(
@@ -341,9 +355,20 @@ export function ApprovalPanel({
           }
           return;
         }
+        if (!response && !error) {
+          resolvedOnServer = await reconcileStatus(
+            targetId,
+            "reject",
+            `Rejection response for ${targetId} was empty.`,
+            true,
+          );
+          return;
+        }
+        const statusSuffix =
+          !detail && response ? ` (HTTP ${response.status})` : "";
         const message = detail
           ? `The control plane refused the rejection: ${detail}`
-          : "The control plane refused the rejection.";
+          : `The control plane refused the rejection${statusSuffix}.`;
         setFailed(message);
         emitOutcome({
           incidentId: targetId,
