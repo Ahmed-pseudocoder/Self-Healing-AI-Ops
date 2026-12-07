@@ -75,6 +75,38 @@ def test_a_row_from_another_day_under_a_reused_id_is_not_used() -> None:
     assert not matches(other_day, bench)
 
 
+def test_a_saved_frame_set_replays_without_the_incident_store() -> None:
+    """Run 1's frames were lost with the store in the laptop's format. The
+    saved snapshot must carry everything the replay reads, in pinned order,
+    and survive a JSON round trip."""
+    import json
+
+    from harness.model_comparison import from_snapshot, snapshot
+
+    frame = EvidenceFrame(collected_at="2026-12-07T00:00:00+00:00", problems=[])
+    frame.add(eid="EV-C04", kind="config", name="max_tokens", value=2, note="DIFFERS")
+    det_ = det.Detection(verdict=det.Verdict.FAULT, fault_class="F08", fault_name="x",
+                         service="backend", reasons=[], evidence=[])
+    ev, dt = frame.to_dict(), det_.to_dict()
+    stored: dict[str, dict[str, Any]] = {
+        "INC-B": {"rca": {"evidence": ev, "deterministic": dt, "model": "m",
+                          "diagnosis": {"fault_class": "F08"}, "approved": True}},
+        "INC-A": {"rca": {"evidence": ev, "deterministic": dt, "model": "m",
+                          "diagnosis": {"fault_class": "F06"}}}}
+    truth = {"INC-B": {"injected": "F08"}, "INC-A": {"injected": "F06"}}
+
+    frames, got, got_truth = from_snapshot(json.loads(json.dumps(
+        snapshot(["INC-B", "INC-A"], stored, truth))))
+
+    assert frames == ["INC-B", "INC-A"]
+    assert got_truth == truth
+    for i in frames:
+        assert frame_of(got[i]["rca"]["evidence"]).render() == frame.render()
+        assert detection_of(got[i]["rca"]["deterministic"]).to_dict() == det_.to_dict()
+        assert got[i]["rca"]["diagnosis"] == stored[i]["rca"]["diagnosis"]
+    assert "approved" not in got["INC-B"]["rca"]
+
+
 def test_a_busy_provider_is_not_scored_as_the_models_answer() -> None:
     """Gemini's 503s and the laptop's Wi-Fi drops are retried, not recorded;
     a model's own invalid output (Groq's HTTP 400) is its answer."""
