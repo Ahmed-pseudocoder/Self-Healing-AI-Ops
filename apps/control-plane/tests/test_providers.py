@@ -139,6 +139,17 @@ def test_the_provider_is_never_inferred_from_which_key_is_set(
     assert isinstance(providers.build(), OllamaClient)
 
 
+def test_the_live_providers_leave_room_for_a_reasoning_model() -> None:
+    """ADR 0034. The live model (gpt-oss-120b on Groq) used up to 1546 of a
+    2048 cap, and two models in the comparison failed only at that cap. A
+    reasoning model's hidden tokens come out of the same budget, so the
+    providers it runs on get 4096; Gemini and Cloudflare keep their 8192."""
+    caps = {name: spec.max_output_tokens for name, spec in providers.PROVIDERS.items()}
+    assert caps["groq"] == 4096
+    assert caps["openrouter"] == 4096
+    assert caps["gemini"] == caps["cloudflare"] == 8192
+
+
 def test_no_base_url_in_the_table_includes_the_endpoint_path() -> None:
     """Including `/chat/completions` in a base URL doubles the path, and the
     404 that follows reads like an auth failure. Caught here instead."""
