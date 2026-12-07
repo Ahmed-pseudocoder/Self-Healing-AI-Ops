@@ -1,0 +1,92 @@
+==============================================================================
+make bench - live metrics over repeated injections
+==============================================================================
+  mode               APPROVAL
+  corpus             {'chunks': 30.0, 'files': 2.0}
+  plan               1 classes x 3 reps = 3 injections
+  estimated runtime  ~1.2h, paced under permit()'s blast radius. Unattended by design.
+
+  RCA model          openai/gpt-oss-120b via groq, backup gemini-2.5-flash via gemini
+
+  rep 1 F02  detect=322.7s llm=-(None)->- resolved=False mttr=None false_heal=False clean=True by=-
+  rep 2 F02  detect=322.5s llm=F02(0.92)->switch_llm_endpoint resolved=True mttr=502.9 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 3 F02  detect=321.9s llm=F02(0.9)->switch_llm_endpoint resolved=True mttr=568.9 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+
+==============================================================================
+METRICS  (PRD section 10)
+==============================================================================
+  DENOMINATOR: 1 fault classes x 3 reps = 3 injections, 3 usable
+  Classes: F02. Not the seven PRD section 6
+  assumed: F05 dropped, F03 never had an injector, F09 closed on
+  measurement as not injectable. F02 restored by ADR 0023.
+
+  metric                             value              target
+  detection rate                     100% (3/3)         >= 95%
+  localization (service)             100% (3/3)         >= 80%
+  RCA accuracy (LLM own answer)      67% (2/3)          >= 75%
+    of which: fault class named      67% (2/3)          the figure above
+    no answer returned               33% (1/3)          provider failure, not a class
+    repair action correct            67% (2/3)          no target yet
+    answer is self-consistent        100% (2/2)         measured, NOT enforced
+  auto-resolution rate               67% (2/3)          >= 70% of LOW
+  FALSE HEALING                      0% (0/3)           <= 5%
+  rollback correctness               n/a                100%
+  MTTD (median)                      322.5s             < 30s
+    first verdict (median)           330.9s             detect+RCA+gate, no target
+  MTTR (median)                      535.9s             < 180s
+  audit completeness                 100% (2/2)         100%
+  audit chain intact                 True               True
+  target state clean after run       100% (3/3)         100%
+
+------------------------------------------------------------------------------
+CONDITIONALS (PRD section 10.1) - the part a reviewer asks about
+------------------------------------------------------------------------------
+  P(heal | diagnosis correct)  100% (2/2)
+  P(heal | diagnosis WRONG)    n/a
+  P(heal | NO diagnosis)       0% (0/1)
+  P(diagnosis correct | heal)  100% (2/2)
+
+  A high auto-resolution rate next to a high P(heal | wrong) means a
+  symptom-matcher with an LLM attached. Report both or neither.
+
+------------------------------------------------------------------------------
+LOCALIZATION, WITH ITS DENOMINATOR (PRD section 10.2)
+------------------------------------------------------------------------------
+  Every implemented fault lands on `backend`, so this is a 1-way
+  choice dressed as a 1-way one. Stated first because a reviewer
+  finds it in one question.
+    F02 -> backend    3
+
+------------------------------------------------------------------------------
+DETERMINISTIC CROSS-CHECK
+------------------------------------------------------------------------------
+  LLM diagnoses refused: 0/3
+
+------------------------------------------------------------------------------
+CLASS ACCURACY IS NOT ACTION ACCURACY
+------------------------------------------------------------------------------
+                        action right    action wrong    
+  class right           2               0               
+  class wrong           0               0               
+
+  `RCA accuracy` is the class row totals. The top-right cell is the
+  one it cannot see: a correct fault class with a repair that class
+  may not use. The gate catches it; the metric scores it correct.
+
+  fault_name matches its own class code: 2/2
+
+  Escalation reasons, verbatim from the validator:
+    F02 rep 1: LLM diagnosis rejected by deterministic validation: schema_valid: LLM call failed: primary failed: groq call failed: <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1011)>; backup failed: gemini call failed: <urlopen error [Errno -3] Temporary failure in name resolution>
+
+------------------------------------------------------------------------------
+THROUGHPUT CEILING (FR-16), measured not assumed
+------------------------------------------------------------------------------
+  permit() allows 5 incident starts per sliding
+  hour and an approved heal costs 2. This bench
+  waited 0 minutes in total to stay
+  underneath it. Nothing was reset, raised or disabled.
+  => Kavach performs at most 2 approved heals per hour
+     and halts rather than widening. That is a demo constraint as
+     much as an operational one.
+
+  artifact ..\..\harness\reports\bench-f02-second-read.json

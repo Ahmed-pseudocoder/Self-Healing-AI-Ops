@@ -1,7 +1,7 @@
 # ADR 0033 — One second read when the first finds too little
 
 **Date:** 2026-11-21
-**Status:** Accepted by the owner 2026-11-21 ("write fix now, deploy later"). Written and tested; **not yet deployed**. Deploying it needs an image rebuild, and that waits until the night bench's replacement runs have finished, so those runs measure the same code as the runs they replace.
+**Status:** Accepted by the owner 2026-11-21 ("write fix now, deploy later"). Merged in PR #3 (`2c0ceb4`) and **deployed 2026-11-21** after the night bench's replacement runs, so those runs measured the same code as the runs they replace. **Not yet observed firing in a live run**; see "Measured after deploying".
 Tests: `tests/test_f02_loop.py` §4 (4). Against the loop without this change, the night-bench case and the fail-closed case fail; the two "does not wait" cases pass either way, as they should.
 **Related:** [ADR 0026](0026-detection-asks-the-fast-set-at-once-verification-does-not.md)
 
@@ -68,3 +68,48 @@ event stream as a `detect` `info` event.
 - **To prove before claiming it works:** a fresh F02 bench after deploying,
   ideally with the backup provider forced, so that the 115s gap is the normal
   case rather than a coincidence.
+
+## Measured after deploying (2026-11-21)
+
+**The bench.**
+- Three F02 runs on the paper corpus, with `gpt-oss-120b` via Groq.
+- Run with `harness/report.py --approve-after 45`: the bench waits 45 s before approving, as an
+  operator would, instead of approving within 3 s.
+- Output: `harness/reports/bench-f02-second-read.json` and `.log`.
+
+**Results.**
+
+| Run | Result | Did the second read fire? |
+|---|---|---|
+| 1 | No diagnosis; escalated safely. Groq's connection was cut and the Gemini backup's DNS lookup failed, matching Wi-Fi disconnects at 15:37–15:38 UTC | n/a |
+| 2 | Healed, MTTR 502.9 s (includes the 45 s wait) | No (`detection.first_read` absent) |
+| 3 | Healed, MTTR 568.9 s | No |
+
+**The prediction was wrong.** The 45 s delay was meant to push the gap past ~115 s, so that the old
+code would have lost every run and the fix would have had to fire. It did not fire, because the
+re-check found enough evidence on its first read.
+
+Prometheus shows why. In run 2, the re-check's **own** three calls were scraped before detection
+read the window:
+- the counter rose by 3 in the scrape just before the read;
+- `increase(...[2m])` read 3.4 at that moment.
+
+Detection reads a few seconds after its fast-set calls end. Whenever a 15 s scrape lands in that
+interval, the re-check sees its own calls, and the earlier run's calls are not needed.
+
+**What the race really is.** The re-check needs one of two things:
+1. a scrape landing between its own calls ending and its read, or
+2. the earlier run's calls still being inside the window.
+
+The approval delay removes (2) and leaves (1) to the scrape's timing. So the old code does not lose
+every delayed run; it loses the runs where that timing falls badly. This also corrects a claim made in
+the conversation of 2026-11-21: a human approval delay does **not** make the old code fail every time.
+
+**Status of the evidence.**
+- **The fix's logic:** proved by the four tests (§4 of `tests/test_f02_loop.py`).
+- **The fix is harmless on the normal path:** both healed runs went through it.
+- **It has not been seen firing live.** That needs a run where the scrape timing falls badly. Its
+  probability per run has not been measured: an estimate of one-third to one-half was given in the
+  conversation, but it is a guess.
+- **To observe it:** more delayed-approval F02 runs (`--approve-after`), checking each approved
+  incident for `detection.first_read`.

@@ -318,7 +318,7 @@ def audit_has_execution(incident_id: str) -> bool:
 
 
 def one_run(client: TargetClient, fault_class: str, rep: int,
-            pacer: Pacer) -> Run:
+            pacer: Pacer, approve_after_s: float = 0.0) -> Run:
     r = Run(fault_class=fault_class, rep=rep)
     r.paced_wait_s = pacer.wait_for(INCIDENTS_PER_RUN)
 
@@ -374,6 +374,11 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
                                  f"{rca.get('provider') or '?'}")
 
         if inc.get("status") == "AWAITING_APPROVAL":
+            # A person does not approve within 3 s. `--approve-after` waits
+            # first, so the approved re-check reads Prometheus later, as it
+            # would with an operator (ADR 0033's F02 race).
+            if approve_after_s:
+                time.sleep(approve_after_s)
             code, second = api(
                 f"/v1/incidents/{started['incident_id']}/approve", "POST")
             pacer.spend(1)
@@ -678,6 +683,9 @@ def main() -> int:
     ap.add_argument("--json-out", default="")
     ap.add_argument("--expect-corpus", default="",
                     help="CHUNKS,FILES: a separate experiment on another corpus")
+    ap.add_argument("--approve-after", type=float, default=0.0,
+                    help="seconds to wait before approving, like an operator "
+                         "would; MTTR includes the wait")
     args = ap.parse_args()
     expected, experiment = expected_corpus(args.expect_corpus)
     if not args.json_out:
@@ -734,7 +742,7 @@ def main() -> int:
     pacer = Pacer()
     for rep in range(1, args.reps + 1):
         for fc in classes:
-            r = one_run(client, fc, rep, pacer)
+            r = one_run(client, fc, rep, pacer, args.approve_after)
             bench.runs.append(r)
             say(f"  rep {rep} {fc}  detect={r.mttd_s}s llm={r.llm_class or '-'}"
                 f"({r.llm_confidence})->{r.llm_action or '-'} "
@@ -757,6 +765,7 @@ def main() -> int:
         "incidents_per_hour_limit": INCIDENTS_PER_HOUR,
         "corpus": live,
         "experiment": experiment,
+        "approve_after_s": args.approve_after,
         "runs": [asdict(r) for r in bench.runs],
     }, indent=2, default=str) + "\n", encoding="utf-8")
     say("")
