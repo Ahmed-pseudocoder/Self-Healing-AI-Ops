@@ -457,6 +457,110 @@ describe("verification strip", () => {
     expect(screen.getAllByText("passed").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("pending")).toBeInTheDocument();
   });
+  it("shows a confirmed rollback when unwind.clean is true", () => {
+    const rolledBack = {
+      ...fx.resolvedIncident,
+      status: "ESCALATED",
+      outcome: "NOT resolved - repair executed, verification failed, prior state restored and verified",
+      action: { ...fx.resolvedIncident.action!, executed: true, reverted: true },
+      unwind: { attempted: 1, restored: 1, clean: true, failures: [] },
+      verification: { ...fx.resolvedIncident.verification!, passed: false, quality_ok: false },
+    };
+    render(
+      <>
+        <ActionPlan
+          action={rolledBack.action ?? null}
+          plannedAction={rolledBack.planned_action ?? null}
+          unwind={rolledBack.unwind ?? null}
+        />
+        <VerificationStrip
+          verification={rolledBack.verification ?? null}
+          incident={rolledBack}
+        />
+      </>,
+    );
+    expect(screen.getByText("Automatic rollback confirmed")).toBeInTheDocument();
+    expect(screen.getByText(/1 of 1 action\(s\) inverted and verified/)).toBeInTheDocument();
+    expect(screen.getByText(/Executed, then rolled back and verified \(1\/1\)/)).toBeInTheDocument();
+  });
+
+  it("distinguishes an incomplete or failed unwind and preserves failure details", () => {
+    const failedUnwind = {
+      ...fx.resolvedIncident,
+      status: "ESCALATED",
+      action: { ...fx.resolvedIncident.action!, executed: true, reverted: true },
+      unwind: {
+        attempted: 2,
+        restored: 1,
+        clean: false,
+        failures: ["restart_service: container failed health check after revert"],
+      },
+      verification: { ...fx.resolvedIncident.verification!, passed: false, health_ok: false },
+    };
+    render(
+      <>
+        <ActionPlan
+          action={failedUnwind.action ?? null}
+          plannedAction={failedUnwind.planned_action ?? null}
+          unwind={failedUnwind.unwind ?? null}
+        />
+        <VerificationStrip
+          verification={failedUnwind.verification ?? null}
+          incident={failedUnwind}
+        />
+      </>,
+    );
+    expect(screen.getByText("Automatic rollback incomplete")).toBeInTheDocument();
+    expect(screen.queryByText("Automatic rollback confirmed")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 of 2 action\(s\) verified restored; prior state is not confirmed/)).toBeInTheDocument();
+    expect(screen.getByText("restart_service: container failed health check after revert")).toBeInTheDocument();
+    expect(screen.getByText(/Executed; automatic unwind incomplete \(1\/2 verified\)/)).toBeInTheDocument();
+  });
+
+  it("does not describe a partial or uncompleted action as executed when unwound", () => {
+    const partialUnwind = {
+      ...fx.resolvedIncident,
+      status: "ESCALATED",
+      action: { ...fx.resolvedIncident.action!, executed: false, reverted: true },
+      unwind: { attempted: 1, restored: 1, clean: true, failures: [] },
+      verification: null,
+    };
+    render(
+      <>
+        <ActionPlan
+          action={partialUnwind.action ?? null}
+          plannedAction={partialUnwind.planned_action ?? null}
+          unwind={partialUnwind.unwind ?? null}
+        />
+        <VerificationStrip verification={null} incident={partialUnwind} />
+      </>,
+    );
+    expect(screen.getByText(/Execution did not complete; automatic rollback verified \(1\/1\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Executed,/)).not.toBeInTheDocument();
+  });
+
+  it("does not present reverted without unwind verification as confirmed", () => {
+    const revertedOnly = {
+      ...fx.resolvedIncident,
+      status: "ESCALATED",
+      action: { ...fx.resolvedIncident.action!, executed: true, reverted: true },
+      unwind: null,
+      verification: null,
+    };
+    render(
+      <>
+        <ActionPlan
+          action={revertedOnly.action ?? null}
+          plannedAction={revertedOnly.planned_action ?? null}
+          unwind={revertedOnly.unwind ?? null}
+        />
+        <VerificationStrip verification={null} incident={revertedOnly} />
+      </>,
+    );
+    expect(screen.getByText("Inverse ran (rollback unverified)")).toBeInTheDocument();
+    expect(screen.queryByText("Automatic rollback confirmed")).not.toBeInTheDocument();
+    expect(screen.getByText(/Executed; inverse ran \(rollback unverified\)/)).toBeInTheDocument();
+  });
 });
 
 // --- action plan ------------------------------------------------------------

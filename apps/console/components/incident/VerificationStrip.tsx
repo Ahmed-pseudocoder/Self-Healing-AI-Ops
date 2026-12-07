@@ -23,6 +23,22 @@ const probeState = (
 ): "pending" | "passed" | "failed" =>
   value === null || value === undefined ? "pending" : value ? "passed" : "failed";
 
+const verificationMissingReason = (incident: Incident): string | null => {
+  if (incident.status === "AWAITING_APPROVAL") {
+    return "Post-repair verification did not run (awaiting operator decision before executing repair).";
+  }
+  if (incident.status === "APPROVED") {
+    return "Post-repair verification did not run (follow-up run performs execution and verification).";
+  }
+  if (incident.decision?.verdict === "DENY") {
+    return "Post-repair verification did not run (denied by safety gate).";
+  }
+  if (incident.rca && !incident.rca.approved && !incident.action?.executed && !incident.planned_action) {
+    return "Post-repair verification did not run (RCA validation rejected the diagnosis).";
+  }
+  return null;
+};
+
 export function VerificationStrip({
   verification,
   incident,
@@ -32,36 +48,65 @@ export function VerificationStrip({
 }) {
   const v = verification;
   const corpusUnchanged = incident?.corpus_unchanged ?? null;
+  const unwind = incident?.unwind ?? null;
+  const reverted = Boolean(incident?.action?.reverted);
+  const rollbackVisible = Boolean(unwind || reverted);
+  const terminalWithoutVerification =
+    !v &&
+    Boolean(incident) &&
+    incident?.status !== "RUNNING" &&
+    incident?.status !== "DETECTED" &&
+    incident?.status !== "HEALING";
+  const missingReason =
+    terminalWithoutVerification && incident
+      ? verificationMissingReason(incident)
+      : null;
 
   return (
     <section
       aria-labelledby="verification-heading"
       className="k-card"
-      style={{ display: "flex", flexDirection: "column", gap: "var(--k-space-3)" }}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "var(--k-space-3)",
+        minWidth: 0,
+      }}
     >
-      <h3 id="verification-heading">Verification</h3>
-
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
-        <ProbePill
-          label="health"
-          state={probeState(v?.health_ok)}
-          detail={v?.health_detail || "target /healthz"}
-        />
-        <ProbePill
-          label="SLO window"
-          state="pending"
-          detail="Not implemented: the 120s SLO-window probe is the FR-07 probe still missing. Scheduled in P6."
-        />
-        <ProbePill
-          label="fast quality"
-          state={probeState(v?.quality_ok)}
-          detail={
-            v
-              ? `${v.cases.filter((c) => c.passed).length}/${v.cases.length} cases in ${v.total_s}s, budget ${v.budget_s}s`
-              : "3 deterministic cases, serial"
-          }
-        />
+      <div>
+        <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+          Step 5 · Outcome &amp; verification
+        </p>
+        <h3 id="verification-heading">Verification</h3>
       </div>
+
+      {terminalWithoutVerification ? (
+        <p className="k-sm k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
+          {missingReason ?? "No post-repair verification recorded."}
+        </p>
+      ) : (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)" }}>
+          <ProbePill
+            label="health"
+            state={probeState(v?.health_ok)}
+            detail={v?.health_detail || "target /healthz"}
+          />
+          <ProbePill
+            label="SLO window"
+            state="pending"
+            detail="Not reported as a standalone probe in /v1/incidents VerificationOut; health, fast quality, repair_applied, and scope_respected are recorded."
+          />
+          <ProbePill
+            label="fast quality"
+            state={probeState(v?.quality_ok)}
+            detail={
+              v
+                ? `${v.cases.filter((c) => c.passed).length}/${v.cases.length} cases in ${v.total_s}s, budget ${v.budget_s}s`
+                : "3 deterministic cases, serial"
+            }
+          />
+        </div>
+      )}
 
       {v && (
         <>
@@ -72,7 +117,7 @@ export function VerificationStrip({
                 className="k-sm"
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "16px auto 1fr auto",
+                  gridTemplateColumns: "16px auto minmax(0, 1fr) auto",
                   gap: "var(--k-space-2)",
                   alignItems: "center",
                   padding: "3px 0",
@@ -86,8 +131,8 @@ export function VerificationStrip({
                 >
                   <Icon name={c.passed ? "check" : "cross"} />
                 </span>
-                <span className="k-mono-sm">{c.case_id}</span>
-                <span className="k-faint k-mono-sm">
+                <span className="k-mono-sm" style={{ overflowWrap: "anywhere" }}>{c.case_id}</span>
+                <span className="k-faint k-mono-sm" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   keyword {c.keyword_present ? "yes" : "no"} · answered{" "}
                   {c.non_refusal ? "yes" : "no"} · grounded{" "}
                   {c.sources_block ? "yes" : "no"}
@@ -99,7 +144,7 @@ export function VerificationStrip({
 
           {/* Data-bound ASCII (§7.12 B): the numbers beside the bar are the
               facts; the bar is aria-hidden and only shows the proportion. */}
-          {bar(v.total_s, v.budget_s) && (
+          {bar(v.total_s, v.budget_s) ? (
             <p className="k-mono-sm k-num" style={{ margin: 0 }}>
               <span aria-hidden="true" className="k-muted">
                 {bar(v.total_s, v.budget_s)}
@@ -111,13 +156,19 @@ export function VerificationStrip({
                 · one cell is {(v.budget_s / BAR_CELLS).toFixed(1)}s
               </span>
             </p>
+          ) : (
+            <p className="k-mono-sm k-num k-muted" style={{ margin: 0 }}>
+              {v.total_s}s elapsed
+              {v.budget_s > 0 ? ` of ${v.budget_s}s budget` : ""}
+              {v.within_budget ? "" : ", over budget"}
+            </p>
           )}
 
           <dl
             style={{
               margin: 0,
               display: "grid",
-              gridTemplateColumns: "auto 1fr",
+              gridTemplateColumns: "auto minmax(0, 1fr)",
               gap: "4px var(--k-space-3)",
             }}
           >
@@ -159,28 +210,129 @@ export function VerificationStrip({
         </>
       )}
 
-      {incident && (
-        <p
-          className="k-sm"
+      {rollbackVisible && (
+        <div
+          aria-labelledby="rollback-heading"
           style={{
-            margin: 0,
-            paddingTop: "var(--k-space-2)",
-            borderTop: "1px solid var(--k-border-subtle)",
+            padding: "var(--k-space-3)",
+            borderRadius: "var(--k-radius-sm)",
+            background: "var(--k-surface-sunken)",
+            border: `1px solid ${
+              unwind?.clean
+                ? "var(--k-state-rolledback)"
+                : unwind
+                  ? "var(--k-risk-high)"
+                  : "var(--k-risk-med)"
+            }`,
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--k-space-2)",
+            minWidth: 0,
           }}
         >
-          <span className="k-faint">Final state </span>
-          {/* Sentence case (§3.2): "Resolved", never "RESOLVED". */}
-          <strong>{sentence(incident.status)}</strong>
-          {incident.outcome ? (
-            <span className="k-muted"> · {incident.outcome}</span>
-          ) : null}
-          {incident.escalation_reason ? (
-            <span style={{ color: "var(--k-risk-high)" }}>
-              {" "}
-              · {incident.escalation_reason}
-            </span>
-          ) : null}
-        </p>
+          <h4
+            id="rollback-heading"
+            className="k-xs"
+            style={{
+              margin: 0,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontWeight: 600,
+              color: unwind?.clean
+                ? "var(--k-state-rolledback)"
+                : unwind
+                  ? "var(--k-risk-high)"
+                  : "var(--k-risk-med)",
+            }}
+          >
+            <Icon
+              name={
+                unwind?.clean
+                  ? "check"
+                  : unwind && unwind.restored === 0
+                    ? "cross"
+                    : "shield-alert"
+              }
+            />
+            {unwind?.clean
+              ? "Automatic rollback confirmed"
+              : unwind
+                ? unwind.restored > 0
+                  ? "Automatic rollback incomplete"
+                  : "Automatic rollback failed"
+                : "Inverse ran (rollback unverified)"}
+          </h4>
+
+          {unwind ? (
+            <>
+              <p className="k-sm" style={{ margin: 0, overflowWrap: "anywhere" }}>
+                {unwind.clean
+                  ? `${unwind.restored} of ${unwind.attempted} action(s) inverted and verified against the pre-state witness.`
+                  : `${unwind.restored} of ${unwind.attempted} action(s) verified restored; prior state is not confirmed.${
+                      reverted
+                        ? " The inverse ran, but restoration failed verification."
+                        : ""
+                    }`}
+              </p>
+              {unwind.failures.length > 0 && (
+                <ul
+                  className="k-mono-sm"
+                  style={{
+                    margin: 0,
+                    paddingLeft: 18,
+                    color: "var(--k-risk-high)",
+                  }}
+                >
+                  {unwind.failures.map((failure, index) => (
+                    <li
+                      key={`${index}-${failure}`}
+                      style={{ overflowWrap: "anywhere" }}
+                    >
+                      {failure}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="k-sm k-muted" style={{ margin: 0, overflowWrap: "anywhere" }}>
+              The action inverse ran, but no unwind verification record is
+              present to confirm prior state restoration.
+              {incident?.action?.error ? ` (${incident.action.error})` : ""}
+            </p>
+          )}
+        </div>
+      )}
+
+      {incident && (
+        <div
+          style={{
+            paddingTop: "var(--k-space-2)",
+            borderTop: "1px solid var(--k-border-subtle)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          <h4 className="k-xs k-faint" style={{ margin: 0, fontWeight: 500 }}>
+            Outcome
+          </h4>
+          <p className="k-sm" style={{ margin: 0, overflowWrap: "anywhere" }}>
+            <span className="k-faint">Final state </span>
+            {/* Sentence case (§3.2): "Resolved", never "RESOLVED". */}
+            <strong>{sentence(incident.status)}</strong>
+            {incident.outcome ? (
+              <span className="k-muted"> · {incident.outcome}</span>
+            ) : null}
+            {incident.escalation_reason ? (
+              <span style={{ color: "var(--k-risk-high)" }}>
+                {" "}
+                · {incident.escalation_reason}
+              </span>
+            ) : null}
+          </p>
+        </div>
       )}
     </section>
   );
