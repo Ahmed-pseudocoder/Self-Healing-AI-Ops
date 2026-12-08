@@ -371,6 +371,10 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
     pre_settings = dict(client.settings())
     pre_prompts = dict((client.config().get("prompt_version") or {}).get("files") or {})
     fault = build(fault_class, client)
+    # Set once Kavach accepts a run. A timeout after that may follow an
+    # executed repair that BlastRadius counted, so the except path spends too.
+    # ponytail: over-counts a run that only escalated; that costs wait, never a heal.
+    may_have_executed = spent = False
     try:
         fault.inject()
         t0 = time.time()
@@ -385,6 +389,7 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
         if code != 202:
             r.error = f"loop/run {code}: {started}"
             return r
+        may_have_executed = True
         inc = wait_terminal(str(started["incident_id"]))
 
         r.det_class = str(inc.get("fault_class") or "")
@@ -431,6 +436,7 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
         # window slides slightly later than permit()'s: conservative.
         if r.executed:
             pacer.spend(1, fault_class)
+            spent = True
         if r.executed:
             r.audit_recorded = audit_has_execution(r.incident_id)
         r.resolved = inc.get("status") == "RESOLVED"
@@ -454,6 +460,8 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
             r.false_healing = not independent.passed
     except Exception as exc:
         r.error = f"{type(exc).__name__}: {exc}"
+        if may_have_executed and not spent:
+            pacer.spend(1, fault_class)
     finally:
         try:
             fault.revert()

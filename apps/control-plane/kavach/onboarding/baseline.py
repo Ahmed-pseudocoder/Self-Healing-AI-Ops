@@ -420,8 +420,26 @@ def capture(
     if breached:
         bl.problems.append(f"SLOs already breaching at capture: {breached}")
 
-    bl.healthy = all_passed and not breached and corpus_before == corpus_after
+    bl.healthy = _healthy(all_passed, bl.slo_satisfied, corpus_before, corpus_after)
     return bl
+
+
+def _healthy(all_passed: bool, slo_satisfied: dict[str, bool | None],
+             corpus_before: dict[str, Any], corpus_after: dict[str, Any]) -> bool:
+    """Fail closed on the corpus: a count that never arrived is not a match.
+
+    With Prometheus down during `make onboard` every reading is None, and
+    `None == None` would pass the corpus check and save an unmeasured system
+    as the known-good. A missing corpus count therefore refuses the capture.
+
+    A missing SLO does not: the 2026-10-17 simple-rag capture, taken from a
+    healthy system, had 3 of 8 SLOs with no series. It stays in `problems`.
+    Known gap (PRD 12): F02 active with an empty latency SLO still passes.
+    """
+    measured = (None not in corpus_before.values()
+                and None not in corpus_after.values())
+    breached = any(ok is False for ok in slo_satisfied.values())
+    return all_passed and measured and not breached and corpus_before == corpus_after
 
 
 def _resolve_fast_set(manifest: Manifest, kavach_root: Path) -> Path | None:
