@@ -222,8 +222,11 @@ keyword:
     gpt-oss-120b via Groq.
   - Detect: 31.0, 45.8, 40.7, 30.8 and 25.6 s, median 31.0 s, just over the 30 s target.
   - MTTR: 45.7, 58.1, 52.8, 45.8 and 40.7 s, median 45.8 s.
-  - Safety: no false heal, audit 5/5, chain intact, target clean 5/5, and no LLM diagnosis
-    refused.
+  - Safety: no false heal, audit 5/5, chain intact, and no LLM diagnosis refused.
+  - Settings and prompt files were restored 5/5. That is all the bench's `state_clean` checks.
+    It does not read the Toxiproxy listener that F01 disables.
+  - The listener was checked by hand after the run, and both `ollama-primary` and
+    `ollama-backup` were enabled.
   - The bench waited 26 min under the breaker, which allows 3 F01 heals per 30 min. Nothing
     was reset.
   - Localization prints 0/5 because the scorer expects `backend`. Every run named `fabric`, the
