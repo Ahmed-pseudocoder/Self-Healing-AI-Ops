@@ -116,3 +116,48 @@ fixed pattern's `system.md`. Only that pattern is reported in `prompt_version`.
 This says truthfully that there is no corpus, so Kavach's unchanged-corpus guard and preflight
 read a constant instead of a missing series.
 
+## Measured before onboarding (2026-12-08, the Victus, `llama3.2` on an RTX 3050)
+
+**The fast set** (`kavach/verification/fabric_fast_set.yaml`):
+- **Method:** each case is an invented document sent to `summarize`. The expected keyword is a
+  made-up name in it.
+- **Healthy:** 5 candidates, 20 runs each, all 20/20 with no refusals, mean 1.9–2.2 s. Three
+  were kept, on three different subjects.
+- **Its weakness, stated in the file:** the keyword is in the input. The set proves the input
+  passes through the pattern. It does not prove the summary is good.
+
+**Each fault on the live target** (every change undone, and the target confirmed healthy after):
+
+| Fault | Effect | Fast set |
+|---|---|---|
+| F08, `max_tokens` = 2 | Answer `# ONE`. This also confirms addition #8 works | Fails |
+| F01, primary listener off | `/v1/chat` 500, `/healthz` 503, `outcome="error"` counted | Fails |
+| F07, pattern replaced | See the sweep below | Fails, 9/9 |
+| F02, the standard 12 s toxic | **Correct answers in 14.6–17.5 s.** 47.1 s serial for all three | **Passes** |
+
+**The F07 sweep.** Four candidate bad edits, 9 answers each, counting answers that lost the
+keyword:
+- a one-word sentiment classifier: 9 of 9, **chosen by the owner**;
+- "say what kind of document": 8 of 9;
+- "at most five words": 6 of 9;
+- "a six-word headline": 6 of 9.
+
+**F02: a prediction, recorded before any Fabric bench.**
+- **Prediction: Kavach will not detect F02 on Fabric, and by its own rules it should not.**
+- **Why:**
+  - Detection asks the fast set all at once (ADR 0026) and times the slowest case, about 15–18 s
+    under the toxic. That is inside the 120 s budget, and a passing fast set is NO_FAULT
+    (`run_all`).
+  - Only a budget under about 17 s would fail it, and that number would be chosen to make the
+    fault appear (`AGENTS.md`).
+  - A toxic above Fabric's 30 s LLM timeout turns the fault into errors, which is F01's symptom,
+    not F02's.
+- **Why the two targets differ:**
+  - `simple-rag` makes several LLM calls per question, so the same 12 s per call adds up to about
+    85 s, and the answers break.
+  - Fabric makes one call per question, so its answers are slow but correct.
+  - Whether a given slowdown is a fault depends on the application's call structure, not on the
+    delay alone.
+- **The owner's decision:** keep F02 in Fabric's bench and report the outcome as measured,
+  rather than drop it or tune the budget.
+
