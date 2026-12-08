@@ -708,6 +708,7 @@ class LoopRunner:
             # reported to the caller rather than surfacing inside a worker thread.
             try:
                 policy = self.policy()
+                faults = self.manifest().faults
             except Exception as exc:
                 # A missing safety policy is the same class of refusal as a missing
                 # baseline: there is nothing safe to run under.
@@ -759,6 +760,7 @@ class LoopRunner:
                         approved=approved,
                         repair_values=self.repair_values(),
                         baseline=self.baseline_doc(),
+                        faults=faults,
                     )
                     # Park the plan and free the slot BEFORE the result is
                     # visible. The status used to be stored first and the slot

@@ -22,6 +22,7 @@ from urllib.parse import urlparse, urlunparse
 
 from kavach.executor.adapters import docker as docker_adapter
 from kavach.onboarding.manifest import Manifest, load
+from kavach.promscope import scope
 from kavach.verification.fast import resolve_set
 
 
@@ -301,7 +302,8 @@ def _docker_ps() -> list[dict[str, str | None]]:
     return docker_adapter.list_containers()
 
 
-def check_slo_expressions(m: Manifest, prometheus_url: str) -> list[CheckResult]:
+def check_slo_expressions(m: Manifest, prometheus_url: str,
+                          project: str = "") -> list[CheckResult]:
     """Every SLO expression must parse AND evaluate against live Prometheus.
 
     An expression that is syntactically valid but references a metric nobody
@@ -313,7 +315,8 @@ def check_slo_expressions(m: Manifest, prometheus_url: str) -> list[CheckResult]
 
     out: list[CheckResult] = []
     for slo in m.slo:
-        url = f"{prometheus_url.rstrip('/')}/api/v1/query?query={quote(slo.expression)}"
+        expr = scope(project, slo.expression)
+        url = f"{prometheus_url.rstrip('/')}/api/v1/query?query={quote(expr)}"
         try:
             with urllib.request.urlopen(url, timeout=10) as r:
                 payload = json.load(r)
@@ -371,7 +374,8 @@ def check_fast_set(m: Manifest, kavach_root: Path) -> CheckResult:
 
 
 def check_corpus_fingerprint(m: Manifest, kavach_root: Path,
-                             prometheus_url: str) -> CheckResult:
+                             prometheus_url: str,
+                             project: str = "") -> CheckResult:
     """The live corpus must match the fingerprint the fast set was built on.
 
     THE GAP THIS CLOSES, which `PRD.md` §12 named and carried to P6 unbuilt:
@@ -418,7 +422,7 @@ def check_corpus_fingerprint(m: Manifest, kavach_root: Path,
     live: dict[str, float] = {}
     for metric in ("ragapp_corpus_chunks", "ragapp_corpus_files"):
         url = (f"{prometheus_url.rstrip('/')}/api/v1/query"
-               f"?query={quote(metric)}")
+               f"?query={quote(scope(project, metric))}")
         try:
             with urllib.request.urlopen(url, timeout=10) as r:
                 payload = json.load(r)
@@ -459,7 +463,8 @@ def check_corpus_fingerprint(m: Manifest, kavach_root: Path,
 
 def run(target_path: str | Path, prometheus_url: str,
         kavach_root: str | Path = ".",
-        service_host: str = "") -> PreflightReport:
+        service_host: str = "",
+        promql_project: str = "") -> PreflightReport:
     """Run every check against a target. Read-only.
 
     `service_host` is where the TARGET's published ports can be reached from
@@ -467,6 +472,9 @@ def run(target_path: str | Path, prometheus_url: str,
     manifest's addresses verbatim. The API passes the host it already uses to
     reach the target, because inside a container the manifest's `localhost`
     means the container. See `relocate`.
+
+    `promql_project` scopes the PromQL (ADR 0035 4(b)); empty, the default,
+    leaves every expression byte-identical.
     """
     target = Path(target_path)
     manifest_path = target / "kavach.yaml"
@@ -480,8 +488,9 @@ def run(target_path: str | Path, prometheus_url: str,
     report.results += check_git(target, m)
     report.results += check_services(m, service_host)
     report.results += check_ownership(m)
-    report.results += check_slo_expressions(m, prometheus_url)
+    report.results += check_slo_expressions(m, prometheus_url, promql_project)
     report.results.append(check_fast_set(m, Path(kavach_root)))
     report.results.append(
-        check_corpus_fingerprint(m, Path(kavach_root), prometheus_url))
+        check_corpus_fingerprint(m, Path(kavach_root), prometheus_url,
+                                 promql_project))
     return report

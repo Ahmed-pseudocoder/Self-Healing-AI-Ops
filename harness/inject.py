@@ -42,7 +42,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "apps" / "control-plane")]
 
-from harness.faults.base import Fault  # noqa: E402
+from harness.faults.base import Fault, refuse_undeclared  # noqa: E402
 from harness.faults.f01_endpoint_outage import F01EndpointOutage  # noqa: E402
 from harness.faults.f02_latency_degradation import F02LatencyDegradation  # noqa: E402
 from harness.faults.f06_retrieval_collapse import F06RetrievalCollapse  # noqa: E402
@@ -174,7 +174,16 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def declared_faults() -> list[str] | None:
+    """The target's `faults:` (ADR 0035 4(c)); None means every class."""
+    from kavach.config import get_settings
+    from kavach.onboarding.manifest import load
+
+    return load(Path(get_settings().target_path) / "kavach.yaml").faults
+
+
 def cmd_inject(args: argparse.Namespace) -> int:
+    refuse_undeclared([args.fault], declared_faults())
     client = client_for(args.admin_token)
     fault = build(args.fault, client, args.prometheus)
     if fault.is_active():

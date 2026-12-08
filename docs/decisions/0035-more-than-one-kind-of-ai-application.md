@@ -103,3 +103,29 @@ original one: self-healing for **AI applications**, not RAG alone.
   `api`), not a feature.
 - **Each new target's bench is a separate result.** Its timings depend on its own architecture and
   baseline and are not pooled with `simple-rag`'s.
+
+## Implemented (2026-12-08), not yet deployed
+
+Decision 4, all four parts. Each default leaves `simple-rag` as it was.
+
+- **(a)** `verification/fast.py`: a case may set `require_sources: false`. Keyword and
+  non-refusal are still required. The flag appears in a stored record only when it is
+  false. Fast sets live in Kavach (`PRD.md` §13), so a target cannot turn it on itself.
+  Tests: `tests/test_fast_require_sources.py`.
+- **(b)** `onboarding/baseline.py` (`capture(promql_project=...)`) and
+  `onboarding/preflight.py` (`run(promql_project=...)`) scope their PromQL through
+  `promscope`. `tests/test_promscope.py` now also covers the baseline snapshot and corpus
+  queries, and checks what is actually sent.
+- **(c)** The manifest takes `faults: [F01, ...]`. The loop evaluates only those detectors
+  (`loop.declared_specs`).
+  - **One change from the text above:** an absent `faults:` means every class. So
+    `simple-rag`'s manifest needs no edit, instead of listing all five.
+  - An empty list, a malformed code or a duplicate is rejected when the manifest loads.
+- **(d)** `harness/inject.py inject` and `harness/report.py` refuse an undeclared class
+  before injecting (`harness/faults/base.py: refuse_undeclared`).
+  - `revert` and `status` are unchanged, so cleanup always works.
+  - Tests: `tests/test_target_faults.py`.
+
+**Still to do before decision 6 holds:** after the running bench, rebuild the `api` and do
+the 5-class smoke run on `simple-rag`.
+

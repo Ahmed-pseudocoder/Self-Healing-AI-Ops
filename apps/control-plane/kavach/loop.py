@@ -162,6 +162,16 @@ def transition(inc: Incident, to: IncidentStatus) -> None:
 
 # The plan step. A literal mapping from fault class to repair, with no reasoning
 # involved. P4 replaces the lookup, not the executor.
+def declared_specs(faults: list[str] | None) -> list[det.DetectorSpec]:
+    """The detectors for the classes the target declares (ADR 0035 4(c)).
+
+    `None`, the default and simple-rag's case, is every registered detector,
+    in registration order, unchanged. An undeclared class is never claimed.
+    """
+    return [s for s in det.registry.specs()
+            if faults is None or s.fault_class in faults]
+
+
 def known_faults() -> dict[str, str]:
     """Fault class -> repair action, asked of the detector registry.
 
@@ -342,6 +352,7 @@ def run_once(
     approved: ApprovedPlan | None = None,
     repair_values: dict[str, Any] | None = None,
     baseline: dict[str, Any] | None = None,
+    faults: list[str] | None = None,
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -423,8 +434,8 @@ def run_once(
         client=client,
         baseline=baseline or {},
     )
-    detection = det.run_all(
-        det.registry.specs(), signals, pre_fast.passed, pre_fast.pass_rate)
+    specs = declared_specs(faults)
+    detection = det.run_all(specs, signals, pre_fast.passed, pre_fast.pass_rate)
     # ONE SECOND READ, AND ONLY WHEN THE FIRST FOUND TOO LITTLE (ADR 0033).
     # The fast set's own calls finish as it returns, and Prometheus collects
     # them up to one scrape interval later, so the first read cannot see them.
@@ -443,8 +454,7 @@ def run_once(
                 f"{SECOND_READ_AFTER_S:.0f}s for Prometheus to collect the fast "
                 f"set's own calls, then reading once more")
         time.sleep(SECOND_READ_AFTER_S)
-        detection = det.run_all(
-            det.registry.specs(), signals, pre_fast.passed, pre_fast.pass_rate)
+        detection = det.run_all(specs, signals, pre_fast.passed, pre_fast.pass_rate)
     inc.detection = detection.to_dict()
     inc.detection["pre_verification"] = pre_fast.to_dict()
     if first_read is not None:

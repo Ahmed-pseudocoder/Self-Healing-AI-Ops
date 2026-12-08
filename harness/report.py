@@ -61,6 +61,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTROL_PLANE = ROOT / "apps" / "control-plane"
 sys.path[:0] = [str(ROOT), str(CONTROL_PLANE)]
 
+from harness.faults.base import refuse_undeclared  # noqa: E402
+from harness.inject import declared_faults  # noqa: E402
 from harness.kavach_baseline import (  # noqa: E402
     CLASSES,
     api,
@@ -708,6 +710,7 @@ def main() -> int:
         health=TARGET + "/healthz", chat=TARGET + "/v1/chat",
         config=TARGET + "/v1/admin/config", admin_token=admin_token))
     classes = [c.strip() for c in args.classes.split(",") if c.strip()]
+    refuse_undeclared(classes, declared_faults())
 
     say("=" * 78)
     say("make bench - live metrics over repeated injections")

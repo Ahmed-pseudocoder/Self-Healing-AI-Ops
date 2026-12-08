@@ -8,6 +8,7 @@ ownership key that matches nothing.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -229,6 +230,26 @@ class Manifest(BaseModel):
     mode: Mode = "SIMULATION"
     confidence_threshold: float = 0.75
     baseline: BaselineContract | None = None
+    # ADR 0035 4(c): the fault classes that apply to this target. Absent means
+    # every registered class, which is how simple-rag has always run, so its
+    # manifest need not change. A class not listed is never claimed on this
+    # target and its injector refuses.
+    faults: list[str] | None = None
+
+    @field_validator("faults")
+    @classmethod
+    def faults_are_class_codes(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        if not v:
+            raise ValueError("faults: an empty list would make every fault "
+                             "unclaimable; omit the key to mean all classes")
+        bad = [f for f in v if not re.fullmatch(r"F\d\d", f)]
+        if bad:
+            raise ValueError(f"faults: not fault class codes like 'F01': {bad}")
+        if len(set(v)) != len(v):
+            raise ValueError("faults: a class is listed twice")
+        return v
 
     @field_validator("slo")
     @classmethod

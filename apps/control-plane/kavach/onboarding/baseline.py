@@ -38,6 +38,7 @@ from typing import Any
 import yaml
 
 from kavach.onboarding.manifest import Manifest, load
+from kavach.promscope import scope
 
 REFUSAL_MARKERS = ("don't know", "do not know", "no mention", "don't have any documents")
 SOURCES_MARKER = "**sources:**"
@@ -161,8 +162,13 @@ def _get_json(
         return json.load(r)
 
 
-def _promql(prometheus_url: str, expr: str, timeout: float = 10.0) -> float | None:
-    """Evaluate an instant query. None means no series, which is NOT zero."""
+def _promql(prometheus_url: str, expr: str, timeout: float = 10.0,
+            project: str = "") -> float | None:
+    """Evaluate an instant query. None means no series, which is NOT zero.
+
+    `project` scopes the query (ADR 0035 4(b)); empty leaves it byte-identical.
+    """
+    expr = scope(project, expr)
     url = (f"{prometheus_url.rstrip('/')}/api/v1/query"
            f"?query={urllib.parse.quote(expr)}")
     try:
@@ -189,7 +195,7 @@ _COMPARATORS = {
 }
 
 
-def _corpus_fingerprint(prometheus_url: str) -> dict[str, Any]:
+def _corpus_fingerprint(prometheus_url: str, project: str = "") -> dict[str, Any]:
     """Read the corpus size from metrics rather than the database.
 
     Deliberately not a psql call: Kavach has the docker socket, and shelling
@@ -197,8 +203,8 @@ def _corpus_fingerprint(prometheus_url: str) -> dict[str, Any]:
     target exports the counts, so they are read like any other metric.
     """
     return {
-        "chunks": _promql(prometheus_url, "ragapp_corpus_chunks"),
-        "files": _promql(prometheus_url, "ragapp_corpus_files"),
+        "chunks": _promql(prometheus_url, "ragapp_corpus_chunks", project=project),
+        "files": _promql(prometheus_url, "ragapp_corpus_files", project=project),
     }
 
 
@@ -277,6 +283,7 @@ def capture(
     chat_url: str = "http://localhost:8000/v1/chat",
     admin_url: str = "http://localhost:8000/v1/admin/config",
     admin_token: str = "",
+    promql_project: str = "",
 ) -> Baseline:
     """Measure a healthy target. Writes nothing to it."""
     target = Path(target_path)
@@ -289,7 +296,7 @@ def capture(
     )
 
     # Corpus fingerprint BEFORE, so mutation during capture is detectable.
-    corpus_before = _corpus_fingerprint(prometheus_url)
+    corpus_before = _corpus_fingerprint(prometheus_url, promql_project)
 
     # Target configuration and prompt identity.
     headers = {"X-Admin-Token": admin_token} if admin_token else {}
@@ -356,7 +363,7 @@ def capture(
     # SLO values as measured now. These are what provisional thresholds get
     # re-based against.
     for slo in manifest.slo:
-        value = _promql(prometheus_url, slo.expression)
+        value = _promql(prometheus_url, slo.expression, project=promql_project)
         bl.slo_values[slo.name] = value
         if value is None:
             bl.slo_satisfied[slo.name] = None
@@ -365,10 +372,10 @@ def capture(
             bl.slo_satisfied[slo.name] = _COMPARATORS[slo.comparator](value, slo.threshold)
 
     for name, expr in SNAPSHOT_METRICS.items():
-        bl.metrics[name] = _promql(prometheus_url, expr)
+        bl.metrics[name] = _promql(prometheus_url, expr, project=promql_project)
 
     # Corpus fingerprint AFTER. Capture must not have changed it.
-    corpus_after = _corpus_fingerprint(prometheus_url)
+    corpus_after = _corpus_fingerprint(prometheus_url, promql_project)
     bl.corpus_fingerprint = corpus_after
     if corpus_before != corpus_after:
         bl.problems.append(
