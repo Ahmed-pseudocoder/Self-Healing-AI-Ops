@@ -148,3 +148,17 @@ def test_evidence_must_name_a_declared_service() -> None:
     doc["evidence"]["config_keys"] = [f"k{i}" for i in range(7)]
     with pytest.raises(ValidationError, match="at most 6"):
         Manifest.model_validate(doc)
+
+
+def test_a_no_retrieval_capture_is_selectable_only_when_asked(tmp_path: Path) -> None:
+    """Fabric's capture has no rerank threshold. simple-rag's selection
+    (need_rerank, the default) still skips such a capture."""
+    import json
+
+    from kavach.api.runner import newest_baseline_doc
+    (tmp_path / "baseline-fabric-20261208T074752+0000.json").write_text(
+        json.dumps({"healthy": True, "rerank_threshold": None,
+                    "settings": {"max_tokens": 0}}), encoding="utf-8")
+    assert newest_baseline_doc(tmp_path, "fabric") == ({}, "")
+    doc, name = newest_baseline_doc(tmp_path, "fabric", need_rerank=False)
+    assert doc["settings"] == {"max_tokens": 0} and name.startswith("baseline-fabric")

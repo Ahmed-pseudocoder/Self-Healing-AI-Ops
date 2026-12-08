@@ -180,7 +180,8 @@ def policy_from_manifest(m: Manifest, mode_override: Mode | None = None) -> Proj
     )
 
 
-def newest_baseline_doc(baselines: Path, project: str) -> tuple[dict[str, Any], str]:
+def newest_baseline_doc(baselines: Path, project: str,
+                        need_rerank: bool = True) -> tuple[dict[str, Any], str]:
     """The most recent usable capture, whole, and its filename.
 
     "Usable" means two things, and the second was missing until 2026-11-03.
@@ -222,7 +223,8 @@ def newest_baseline_doc(baselines: Path, project: str) -> tuple[dict[str, Any], 
         # did not measure it.
         if doc.get("healthy") is not True:
             continue
-        if isinstance(doc.get("rerank_threshold"), int | float):
+        # ADR 0038: only a target with retrieval has a threshold to require.
+        if not need_rerank or isinstance(doc.get("rerank_threshold"), int | float):
             return doc, path.name
     return {}, ""
 
@@ -549,9 +551,17 @@ class LoopRunner:
     def baseline_doc(self) -> dict[str, Any]:
         """The whole capture, for the detectors that compare against it."""
         doc, _ = newest_baseline_doc(
-            self.settings.baselines_dir(), self.project
+            self.settings.baselines_dir(), self.project, self._needs_rerank()
         )
         return doc
+
+    def _needs_rerank(self) -> bool:
+        """False only for a target that declares no retrieval (ADR 0038)."""
+        try:
+            spec = self.manifest().evidence
+        except Exception:
+            return True
+        return spec is None or spec.retrieval
 
     # --- history ------------------------------------------------------------
 
@@ -707,7 +717,18 @@ class LoopRunner:
                     f"one writer at a time"
                 )
             baseline_value, source = self.baseline()
-            if baseline_value is None:
+            # ADR 0038: the rerank threshold stood in for "a capture exists",
+            # and still does for any target with retrieval. A target that
+            # declares none has no threshold to capture, so there the capture
+            # itself is what must exist; the validator then requires the
+            # known-good each repair writes.
+            if not self._needs_rerank():
+                doc, source = newest_baseline_doc(
+                    self.settings.baselines_dir(), self.project, need_rerank=False)
+                missing = not doc
+            else:
+                missing = baseline_value is None
+            if missing:
                 raise NoBaselineError(
                     "no baseline capture under harness/baselines/. Run "
                     "`make onboard` against a healthy target first: a rollback "
