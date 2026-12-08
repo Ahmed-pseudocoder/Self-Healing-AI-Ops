@@ -150,8 +150,8 @@ def say(m: str = "") -> None:
 class Pacer:
     """Keeps the bench underneath `permit()`'s blast radius, by waiting.
 
-    A sliding hour of incident start times, mirroring `BlastRadius`. Before a
-    run that will consume two incidents, if that would breach the limit, it
+    A sliding hour of executed-action times, mirroring `BlastRadius`. Before a
+    run that may consume one incident, if that would breach the limit, it
     sleeps until the oldest start ages out. It never resets anything: the
     limiter is the system under test, not an obstacle to it.
     """
@@ -350,7 +350,6 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
             r.warmup_s = warm_up_f02(client)
 
         code, started = api("/v1/loop/run?rca=true", "POST")
-        pacer.spend(1)
         if code != 202:
             r.error = f"loop/run {code}: {started}"
             return r
@@ -390,12 +389,16 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
                 time.sleep(approve_after_s)
             code, second = api(
                 f"/v1/incidents/{started['incident_id']}/approve", "POST")
-            pacer.spend(1)
             if code == 202:
                 inc = wait_terminal(str(second["incident_id"]))
 
         r.incident_id = str(inc.get("incident_id") or "")
         r.executed = bool((inc.get("action") or {}).get("executed"))
+        # Mirror BlastRadius.record: one per EXECUTED action, nothing for a
+        # run that parked or escalated. Spent after the fact, so the pacer's
+        # window slides slightly later than permit()'s: conservative.
+        if r.executed:
+            pacer.spend(1)
         if r.executed:
             r.audit_recorded = audit_has_execution(r.incident_id)
         r.resolved = inc.get("status") == "RESOLVED"
