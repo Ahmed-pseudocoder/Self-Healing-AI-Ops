@@ -66,9 +66,9 @@ sys.path[:0] = [str(ROOT), str(CONTROL_PLANE)]
 
 from harness.faults.base import refuse_undeclared  # noqa: E402
 from harness.inject import declared_faults  # noqa: E402
-from harness.kavach_baseline import FAST_SET as kavach_baseline_fast_set  # noqa: E402
 from harness.kavach_baseline import (  # noqa: E402
     CLASSES,
+    FAST_SET,
     api,
     build,
     corpus,
@@ -113,9 +113,6 @@ CATALOGUE = _prompt_catalogue()
 from kavach.target import TargetClient, TargetEndpoints  # noqa: E402
 from kavach.verification import fast  # noqa: E402
 
-# The target's declared set, resolved once in kavach_baseline (simple-rag:
-# fast_set.yaml, unchanged). Hardcoded, it asked Fabric simple-rag's questions.
-FAST_SET = kavach_baseline_fast_set
 TARGET = "http://127.0.0.1:8000"
 EXPECTED_CORPUS = {"chunks": 30.0, "files": 2.0}
 
