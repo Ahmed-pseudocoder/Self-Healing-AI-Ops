@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Mode = Literal["SIMULATION", "APPROVAL", "AUTONOMOUS"]
 Comparator = Literal["<", "<=", ">", ">=", "=="]
@@ -207,6 +207,49 @@ class BaselineContract(BaseModel):
     corpus_fingerprint: CorpusFingerprint | None = None
 
 
+class EvidenceContract(BaseModel):
+    """What the RCA evidence frame shows for this target (ADR 0038).
+
+    Absent from a manifest, the frame is simple-rag's, byte for byte, which is
+    what every stored result was measured on. A target that is not a RAG
+    application declares its own: which metrics it has and what healthy looks
+    like, which settings it exposes, and what its fast-set cases expect.
+    Shown simple-rag's expectations, Fabric's frame contradicted itself (a
+    30-chunk corpus reading 0, a database that does not exist), and the model
+    answered INSUFFICIENT_EVIDENCE, honestly (2026-12-08).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    application_service: str     # a key of `services`
+    application_note: str
+    # False: no retrieval, so no grounding signals, no rerank baseline, and the
+    # RCA prompt without them (`diagnose_no_retrieval.txt`).
+    retrieval: bool = True
+    metrics: dict[str, str]      # name in evidence.METRIC_QUERIES -> healthy
+    config_keys: list[str]
+    fast_case_expected: str
+    fast_case_note: str = ""
+    health_expected: str
+    log_container: str
+
+    @field_validator("metrics", "config_keys")
+    @classmethod
+    def not_empty(cls, v: Any) -> Any:
+        if not v:
+            raise ValueError("an evidence frame with no metrics or no config "
+                             "lines gives the model nothing to compare")
+        return v
+
+    @field_validator("config_keys")
+    @classmethod
+    def at_most_six(cls, v: list[str]) -> list[str]:
+        # EV-C07 and EV-C08 are fixed ids the RCA prompt names.
+        if len(v) > 6:
+            raise ValueError("config_keys: at most 6 (EV-C01..EV-C06)")
+        return v
+
+
 DENY_ALWAYS = {"embed_model_change", "data_delete", "database_drop",
                "scale_to_zero", "migration"}
 
@@ -240,6 +283,16 @@ class Manifest(BaseModel):
     # a pattern as `<name>/system.md`. Validated here, so every reader (baseline
     # capture, rollback_prompt) gets a pattern that cannot leave the directory.
     prompt_files: str = "*.txt"
+    # ADR 0038: the RCA evidence frame for this target. Absent = simple-rag's.
+    evidence: EvidenceContract | None = None
+
+    @model_validator(mode="after")
+    def evidence_names_a_declared_service(self) -> Manifest:
+        if self.evidence and self.evidence.application_service not in self.services:
+            raise ValueError(
+                f"evidence.application_service {self.evidence.application_service!r} "
+                f"is not a declared service: {sorted(self.services)}")
+        return self
 
     @field_validator("prompt_files")
     @classmethod

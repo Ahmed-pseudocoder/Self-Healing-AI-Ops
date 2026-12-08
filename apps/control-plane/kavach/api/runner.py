@@ -51,7 +51,7 @@ from kavach.llm import providers
 from kavach.onboarding.baseline import _promql
 from kavach.onboarding.manifest import Manifest, load
 from kavach.rca import evidence as ev
-from kavach.rca.engine import diagnose
+from kavach.rca.engine import PROMPT_PATH, diagnose
 from kavach.safety.engine import ProjectPolicy, SafetyEngine
 from kavach.target import TargetClient, TargetEndpoints
 from kavach.verification import fast
@@ -436,6 +436,18 @@ class LoopRunner:
     def manifest(self) -> Manifest:
         return load(Path(self.settings.target_path) / "kavach.yaml")
 
+    @property
+    def project(self) -> str:
+        """The target's name from its manifest, which is what preflight and
+        the baseline capture use. `settings.target_project` defaulted to
+        simple-rag, so a run against Fabric read simple-rag's baseline
+        (2026-12-08). The setting is only the fallback for an unreadable
+        manifest, and `start()` refuses that case before acting."""
+        try:
+            return self.manifest().project.name
+        except Exception:
+            return self.settings.target_project
+
     def policy(self) -> ProjectPolicy:
         return policy_from_manifest(self.manifest(), self._mode_override)
 
@@ -517,7 +529,9 @@ class LoopRunner:
         `<root>/apps/control-plane/<declared>`, so one call covers both the
         host checkout and the image, where the package sits at `/app/kavach`.
         """
-        declared = "kavach/verification/fast_set.yaml"
+        # The manifest's set, as preflight and the baseline capture read it.
+        # This was simple-rag's path, hardcoded, until Fabric (2026-12-08).
+        declared = self.manifest().verification.fast.set
         found = fast.resolve_set(declared, self.settings.root())
         if found is None:
             raise FileNotFoundError(
@@ -529,13 +543,13 @@ class LoopRunner:
 
     def baseline(self) -> tuple[float | None, str]:
         return newest_baseline(
-            self.settings.baselines_dir(), self.settings.target_project
+            self.settings.baselines_dir(), self.project
         )
 
     def baseline_doc(self) -> dict[str, Any]:
         """The whole capture, for the detectors that compare against it."""
         doc, _ = newest_baseline_doc(
-            self.settings.baselines_dir(), self.settings.target_project
+            self.settings.baselines_dir(), self.project
         )
         return doc
 
@@ -637,7 +651,15 @@ class LoopRunner:
             s.llm_provider, s.llm_model, ollama_base_url=s.llm_base_url,
             backup_provider=s.llm_backup_provider,
             backup_model=s.llm_backup_model)
-        services = set(s.target_services())
+        manifest = self.manifest()
+        spec = manifest.evidence
+        # ADR 0038: a target that declares its evidence also gets its own
+        # service list, the manifest's, the one permit() checks. Without a
+        # declaration, the setting simple-rag has always used.
+        services = set(manifest.services) if spec else set(s.target_services())
+        fp = manifest.baseline.corpus_fingerprint if manifest.baseline else None
+        prompt_path = (PROMPT_PATH.with_name("diagnose_no_retrieval.txt")
+                       if spec and not spec.retrieval else None)
         baseline_value, _ = self.baseline()
         baseline_doc = self.baseline_doc()
 
@@ -657,6 +679,9 @@ class LoopRunner:
                 baseline_prompt_files=dict(
                     (baseline_doc.get("prompt_version") or {}).get("files") or {}
                 ),
+                spec=spec,
+                declared_services=sorted(services),
+                declared_corpus_chunks=fp.chunks if fp else None,
             )
             publish("evidence", "ok",
                     f"evidence collected: {len(frame.items)} citable items"
@@ -664,7 +689,7 @@ class LoopRunner:
                        if frame.problems else ""))
             return diagnose(
                 frame, detection, s.confidence_threshold, llm=llm,
-                declared_services=services,
+                declared_services=services, prompt_path=prompt_path,
             )
 
         return stage
@@ -714,6 +739,8 @@ class LoopRunner:
             try:
                 policy = self.policy()
                 faults = self.manifest().faults
+                spec = self.manifest().evidence
+                app_service = spec.application_service if spec else "backend"
             except Exception as exc:
                 # A missing safety policy is the same class of refusal as a missing
                 # baseline: there is nothing safe to run under.
@@ -738,7 +765,7 @@ class LoopRunner:
 
             inc = loop.Incident(
                 incident_id=incident_id,
-                project=self.settings.target_project,
+                project=self.project,
                 detected_at=datetime.now(UTC).isoformat(timespec="seconds"),
             )
             self._remember(inc)
@@ -755,7 +782,7 @@ class LoopRunner:
                         self.fast_set_path(),
                         _promql,
                         baseline_value,
-                        project=self.settings.target_project,
+                        project=self.project,
                         incident_id=incident_id,
                         rca=rca_stage,
                         on_event=publish,
@@ -766,6 +793,7 @@ class LoopRunner:
                         repair_values=self.repair_values(),
                         baseline=self.baseline_doc(),
                         faults=faults,
+                        application_service=app_service,
                     )
                     # Park the plan and free the slot BEFORE the result is
                     # visible. The status used to be stored first and the slot

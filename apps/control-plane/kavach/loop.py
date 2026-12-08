@@ -353,6 +353,7 @@ def run_once(
     repair_values: dict[str, Any] | None = None,
     baseline: dict[str, Any] | None = None,
     faults: list[str] | None = None,
+    application_service: str = "backend",
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -455,6 +456,11 @@ def run_once(
                 f"set's own calls, then reading once more")
         time.sleep(SECOND_READ_AFTER_S)
         detection = det.run_all(specs, signals, pre_fast.passed, pre_fast.pass_rate)
+    # ADR 0038: detectors name the application role "backend", simple-rag's
+    # service. Another target's manifest names its own, and permit() refuses
+    # a service the manifest does not declare. The default is a no-op.
+    if detection.service == "backend":
+        detection.service = application_service
     inc.detection = detection.to_dict()
     inc.detection["pre_verification"] = pre_fast.to_dict()
     if first_read is not None:
