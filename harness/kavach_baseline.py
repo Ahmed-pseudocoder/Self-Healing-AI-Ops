@@ -62,6 +62,7 @@ from harness.faults.f01_endpoint_outage import F01EndpointOutage  # noqa: E402
 from harness.faults.f02_latency_degradation import F02LatencyDegradation  # noqa: E402
 from harness.faults.f06_retrieval_collapse import F06RetrievalCollapse  # noqa: E402
 from harness.faults.f07_prompt_regression import F07PromptRegression  # noqa: E402
+from harness.faults.f07_prompt_regression import edit_for as f07_edit_for  # noqa: E402
 from harness.faults.f08_config_regression import F08ConfigRegression  # noqa: E402
 from kavach.config import get_settings  # noqa: E402
 from kavach.detection.endpoint_outage import QUERIES as F01_QUERIES  # noqa: E402
@@ -131,7 +132,11 @@ def build(fault_class: str, client: TargetClient) -> Fault:
     if fault_class == "F06":
         return F06RetrievalCollapse(client, corpus_probe=corpus)
     if fault_class == "F07":
-        return F07PromptRegression(client, prompts_dir(), corpus_probe=corpus)
+        # The file and the bad text depend on the target (ADR 0036).
+        project = load_manifest(
+            Path(get_settings().target_path) / "kavach.yaml").project.name
+        return F07PromptRegression(client, prompts_dir(), corpus_probe=corpus,
+                                   **f07_edit_for(project))
     if fault_class == "F08":
         return F08ConfigRegression(client, corpus_probe=corpus)
     # Was a silent fall-through to F08: asking for any other class quietly

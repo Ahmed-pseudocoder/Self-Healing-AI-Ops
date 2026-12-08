@@ -47,6 +47,7 @@ from harness.faults.f01_endpoint_outage import F01EndpointOutage  # noqa: E402
 from harness.faults.f02_latency_degradation import F02LatencyDegradation  # noqa: E402
 from harness.faults.f06_retrieval_collapse import F06RetrievalCollapse  # noqa: E402
 from harness.faults.f07_prompt_regression import F07PromptRegression  # noqa: E402
+from harness.faults.f07_prompt_regression import edit_for as f07_edit_for  # noqa: E402
 from harness.faults.f08_config_regression import F08ConfigRegression  # noqa: E402
 from kavach.target import TargetClient, TargetEndpoints  # noqa: E402
 
@@ -104,7 +105,8 @@ FAULTS: dict[str, Builder] = {
     # directory as well as the control interface - it uses the first to inject
     # and the second to confirm the running target actually saw it.
     "F07": lambda client, corpus: F07PromptRegression(
-        client, prompts_dir(), corpus_probe=corpus),
+        client, prompts_dir(), corpus_probe=corpus,
+        **f07_edit_for(target_project())),
     "F08": lambda client, corpus: F08ConfigRegression(client, corpus_probe=corpus),
 }
 
@@ -172,6 +174,14 @@ def cmd_status(args: argparse.Namespace) -> int:
         say("")
         say("  Something is injected. `revert --all` puts the target back.")
     return 0
+
+
+def target_project() -> str:
+    """The active target's project name, from its manifest."""
+    from kavach.config import get_settings
+    from kavach.onboarding.manifest import load
+
+    return load(Path(get_settings().target_path) / "kavach.yaml").project.name
 
 
 def declared_faults() -> list[str] | None:
@@ -284,10 +294,9 @@ def _describe(name: str, fault: Fault) -> str:
         if name == "F06":
             return f"rerank_threshold={fault.current_threshold()}"  # type: ignore[attr-defined]
         if name == "F07":
-            from harness.faults.f07_prompt_regression import PROMPT_FILE
-
-            live = fault.reported_digests().get(PROMPT_FILE)  # type: ignore[attr-defined]
-            return f"{PROMPT_FILE} digest={live} (as the TARGET reports it)"
+            pf = fault.prompt_file  # type: ignore[attr-defined]
+            live = fault.reported_digests().get(pf)  # type: ignore[attr-defined]
+            return f"{pf} digest={live} (as the TARGET reports it)"
         if name == "F08":
             return f"max_tokens={fault.current_max_tokens()}"  # type: ignore[attr-defined]
     except Exception as exc:

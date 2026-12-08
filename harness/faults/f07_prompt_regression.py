@@ -107,7 +107,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from harness.faults.base import Fault, InjectionRecord
 from kavach.target import TargetClient
@@ -138,6 +138,40 @@ ANSWER:
 """
 
 
+# Fabric (ADR 0036): the served pattern, replaced by a wrong one. Swept on
+# 2026-12-08, four candidates, the three fast-set cases three times each:
+#   A one-word sentiment classifier   9 of 9 keywords lost   <- chosen
+#   D "say what kind of document"     8 of 9
+#   B "at most five words"            6 of 9
+#   C "a six-word headline"           6 of 9
+# A weakened prompt (B, C) only half-breaks the answers, as on simple-rag; a
+# wrong one breaks them every time. "Someone pasted the wrong pattern" is the
+# real slip this models. A Fabric pattern has no placeholders to keep.
+FABRIC_DEGRADED_PROMPT = """# IDENTITY
+You are a sentiment analyst.
+
+# OUTPUT
+Output only one word: positive, negative or neutral.
+"""
+
+# Which file and which bad text, per target project. A project not listed
+# gets simple-rag's, unchanged.
+class F07Edit(TypedDict, total=False):
+    prompt_file: str
+    degraded_prompt: str
+
+
+TARGET_EDITS: dict[str, F07Edit] = {
+    "fabric": {"prompt_file": "summarize/system.md",
+               "degraded_prompt": FABRIC_DEGRADED_PROMPT},
+}
+
+
+def edit_for(project: str) -> F07Edit:
+    """Constructor arguments for `project`; empty means the defaults."""
+    return TARGET_EDITS.get(project, F07Edit())
+
+
 def digest(text: str) -> str:
     """The digest the target reports for a prompt file, so the two compare."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
@@ -154,10 +188,12 @@ class F07PromptRegression(Fault):
         prompts_dir: str | Path,
         corpus_probe: Callable[[], dict[str, Any]] | None = None,
         degraded_prompt: str = DEGRADED_PROMPT,
+        prompt_file: str = PROMPT_FILE,
     ) -> None:
         super().__init__()
         self.client = client
         self.prompts_dir = Path(prompts_dir)
+        self.prompt_file = prompt_file
         self.degraded_prompt = degraded_prompt
         self._corpus_probe = corpus_probe or (lambda: {})
 
@@ -165,7 +201,7 @@ class F07PromptRegression(Fault):
 
     @property
     def path(self) -> Path:
-        return self.prompts_dir / PROMPT_FILE
+        return self.prompts_dir / self.prompt_file
 
     def reported_digests(self) -> dict[str, str]:
         """What the RUNNING target hashes its prompts to."""
@@ -180,7 +216,7 @@ class F07PromptRegression(Fault):
         in doubt is whether the container reads this directory at all, and
         only the target can answer that.
         """
-        return self.reported_digests().get(PROMPT_FILE) == digest(self.degraded_prompt)
+        return self.reported_digests().get(self.prompt_file) == digest(self.degraded_prompt)
 
     # --- inject / revert ----------------------------------------------------
 
@@ -190,19 +226,19 @@ class F07PromptRegression(Fault):
 
         before = self.path.read_text(encoding="utf-8")
         reported = self.reported_digests()
-        if reported.get(PROMPT_FILE) != digest(before):
+        if reported.get(self.prompt_file) != digest(before):
             # The host file and the file the container reads are not the same
             # file. Injecting here would change nothing the target can see,
             # and the run would record a fault that never happened.
             raise RuntimeError(
                 f"{self.path} hashes to {digest(before)} but the target "
-                f"reports {reported.get(PROMPT_FILE)} for {PROMPT_FILE}; the "
+                f"reports {reported.get(self.prompt_file)} for {self.prompt_file}; the "
                 f"control plane is not looking at the directory the target "
                 f"reads, so this injection would not reach it"
             )
 
         self.record.pre_state = {
-            "prompt_text": {PROMPT_FILE: before},
+            "prompt_text": {self.prompt_file: before},
             "prompt_version": reported,
             "settings": dict(self.client.settings()),
             "config_hash": self.client.config_hash(),
@@ -210,7 +246,7 @@ class F07PromptRegression(Fault):
         self.record.corpus_before = self._corpus_probe()
 
         self.path.write_text(self.degraded_prompt, encoding="utf-8", newline="")
-        self.record.applied = {PROMPT_FILE: digest(self.degraded_prompt)}
+        self.record.applied = {self.prompt_file: digest(self.degraded_prompt)}
         self._stamp_injected()
         return self.record
 
@@ -220,7 +256,7 @@ class F07PromptRegression(Fault):
             # Nothing captured means nothing was injected. Writing a guessed
             # prompt back would be worse than doing nothing.
             return self.record
-        self.path.write_text(prior[PROMPT_FILE], encoding="utf-8", newline="")
+        self.path.write_text(prior[self.prompt_file], encoding="utf-8", newline="")
         self.record.corpus_after = self._corpus_probe()
         self._stamp_reverted()
         return self.record
@@ -242,7 +278,7 @@ class F07PromptRegression(Fault):
         drift = {
             n: {"before": before_pv.get(n), "live": live_pv.get(n)}
             for n in set(before_pv) | set(live_pv)
-            if n != PROMPT_FILE and live_pv.get(n) != before_pv.get(n)
+            if n != self.prompt_file and live_pv.get(n) != before_pv.get(n)
         }
         if drift:
             return False, f"unrelated prompt files changed: {drift}"
@@ -253,7 +289,7 @@ class F07PromptRegression(Fault):
                  for k in before_s if live_s.get(k) != before_s.get(k)}
         if moved:
             return False, f"runtime settings changed during an F07 injection: {moved}"
-        return True, f"only {PROMPT_FILE} differs, and no setting moved"
+        return True, f"only {self.prompt_file} differs, and no setting moved"
 
     def assert_symptom_shape(self, cases: list[Any]) -> tuple[bool, str]:
         """The fast set must fail the way F07 fails, not the way F06 fails.
@@ -296,10 +332,10 @@ class F07PromptRegression(Fault):
 
     def restored_exactly(self) -> tuple[bool, str]:
         """The TARGET reports the captured pre-state digest, exactly."""
-        want = self.record.pre_state.get("prompt_version", {}).get(PROMPT_FILE)
+        want = self.record.pre_state.get("prompt_version", {}).get(self.prompt_file)
         if want is None:
-            return False, f"no pre-state digest captured for {PROMPT_FILE}"
-        live = self.reported_digests().get(PROMPT_FILE)
+            return False, f"no pre-state digest captured for {self.prompt_file}"
+        live = self.reported_digests().get(self.prompt_file)
         if live != want:
             return False, f"not restored: wanted {want}, target reports {live}"
         return True, f"restored to the captured digest {want}"

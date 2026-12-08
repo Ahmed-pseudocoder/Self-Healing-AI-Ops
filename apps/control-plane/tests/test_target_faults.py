@@ -53,3 +53,19 @@ def test_injection_of_an_undeclared_class_is_refused() -> None:
     refuse_undeclared(["f01"], ["F01", "F08"])
     with pytest.raises(SystemExit, match="F06"):
         refuse_undeclared(["F01", "F06"], ["F01", "F08"])
+
+
+def test_f07_edits_the_target_s_own_prompt_file(tmp_path: Path) -> None:
+    from harness.faults.f07_prompt_regression import (
+        DEGRADED_PROMPT,
+        PROMPT_FILE,
+        F07PromptRegression,
+        edit_for,
+    )
+
+    client: Any = object()
+    rag = F07PromptRegression(client, tmp_path, **edit_for("simple-rag"))
+    assert (rag.prompt_file, rag.degraded_prompt) == (PROMPT_FILE, DEGRADED_PROMPT)
+    fab = F07PromptRegression(client, tmp_path, **edit_for("fabric"))
+    assert fab.path == tmp_path / "summarize" / "system.md"
+    assert "sentiment" in fab.degraded_prompt
