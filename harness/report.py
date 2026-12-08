@@ -16,9 +16,12 @@ printed with every table precisely because it shrank, and every bench
 before 2026-11-10 was run over four.
 
 **It cannot run fast, and that is the finding rather than the problem.**
-`permit()`'s blast radius allows five incidents an hour and an approved heal
-costs two of them - the run, then the approval. So a full bench is hours of
-mostly waiting. The alternative was restarting the API between repetitions
+`permit()`'s blast radius allows five incidents an hour, and an approved heal
+costs one: `BlastRadius.record` runs only after an action executes, and the
+parked run executes nothing. (This said two until 2026-12-08; the audit log's
+573 permit decisions never showed the live count above 4/5, so the bench had
+been waiting twice as long as the limiter required.) A full bench is still
+hours of mostly waiting. The alternative was restarting the API between repetitions
 to clear the in-memory counter, which would have been quick and would have
 measured a system that does not exist. Nothing here resets, raises or
 disables the limiter; the runner paces itself underneath it and reports the
@@ -116,10 +119,14 @@ FAST_SET = kavach_baseline_fast_set
 TARGET = "http://127.0.0.1:8000"
 EXPECTED_CORPUS = {"chunks": 30.0, "files": 2.0}
 
-# `safety/limits.py`: five incident STARTS in a sliding hour. An approved
-# heal is two of them. Read from the module so a change there changes this.
+# `safety/limits.py`: five incident STARTS in a sliding hour, counted when an
+# action EXECUTES (`SafetyEngine.record_execution`). An approved heal executes
+# once, under the approval's incident id, so it costs one. It was 2 until
+# 2026-12-08, an assumption the audit log contradicts (live count never above
+# 4/5 across 573 permit() decisions). permit() still enforces the limit; this
+# only decides how long the bench waits so it measures heals, not the limiter.
 INCIDENTS_PER_HOUR = 5
-INCIDENTS_PER_RUN = 2
+INCIDENTS_PER_RUN = 1
 
 
 def expected_corpus(flag: str) -> tuple[dict[str, float], bool]:
