@@ -213,8 +213,24 @@ keyword:
     fault-time traffic, up to 150 s (the 2-minute window plus one scrape).
   - The first 6 rounds are unchanged, so `simple-rag`'s timings are too.
   - The detector's 0.50 threshold is untouched, and the extra time counts against MTTD.
-- **Re-run:** F01 × 5 under the fixed warm-up, kept apart in `bench-fabric-f01-rerun.json`.
-  Result to be recorded here.
+- **Re-run (2026-12-08, Victus):** F01 × 5 under the fixed warm-up, kept apart in
+  `bench-fabric-f01-rerun.json`.
+  - The harness was at `2e8e656` and the API image was built at `5b19f63`.
+  - That image lacks the approval-path fixes `8632ade` and `4a3cdf4`. This bench runs AUTO,
+    so neither path is exercised.
+  - **5/5 healed.** Each was diagnosed F01 (0.92) → `switch_llm_endpoint` by
+    gpt-oss-120b via Groq.
+  - Detect: 31.0, 45.8, 40.7, 30.8 and 25.6 s, median 31.0 s, just over the 30 s target.
+  - MTTR: 45.7, 58.1, 52.8, 45.8 and 40.7 s, median 45.8 s.
+  - Safety: no false heal, audit 5/5, chain intact, target clean 5/5, and no LLM diagnosis
+    refused.
+  - The bench waited 26 min under the breaker, which allows 3 F01 heals per 30 min. Nothing
+    was reset.
+  - Localization prints 0/5 because the scorer expects `backend`. Every run named `fabric`, the
+    service actually faulted, so this is a scorer label and not a wrong diagnosis. The scorer
+    is left unchanged.
+  - The 1/5 above stays as the first measurement. This 5/5 is reported next to it, not
+    instead of it.
 - **For the paper:**
   - The 1/5 stands as measured. It is a real property of a fixed-window ratio detector: an outage
     that begins right after healthy traffic is diluted below threshold for up to one window
