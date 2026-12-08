@@ -1,0 +1,34 @@
+# Candidate fast-set cases for Agent Zero (ADR 0037 step 0), probed with
+# harness/probe_fast_cases.py on the healthy agent before any fault exists.
+#
+# The same design as Fabric's set (ADR 0036): a short invented report, and a
+# made-up name in it as the keyword. No model knows these names, so the keyword
+# can only appear by being carried from the question through the agent into its
+# answer. The weakness is the same too: it proves the agent answers about the
+# input, not that the summary is good.
+#
+# Five candidates for three slots: a case qualifies at 19/20 or better, and if
+# fewer than three qualify, Agent Zero is not benched (the stop condition).
+
+refusal_markers:             # Fabric's set: generic model refusals
+  - "i cannot"
+  - "i can't"
+  - "i'm sorry"
+  - "i am sorry"
+  - "unable to"
+cases:
+  - id: az-01
+    expected_keyword: "Velmora"
+    question: "Summarize this report in two sentences: The Velmora ferry terminal on Hask Bay closed for nine days in May after a mooring winch failed during a storm. Engineers fitted a new hydraulic winch, and crossings resumed on 21 May with a reduced timetable for the first week."
+  - id: az-02
+    expected_keyword: "Dunmere"
+    question: "Summarize this report in two sentences: The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked in heavy rain. The farm cooperative replaced the seal, dried the remaining stock, and added a humidity alarm to all four silos."
+  - id: az-03
+    expected_keyword: "Tarrowick"
+    question: "Summarize this report in two sentences: The Tarrowick community clinic ran out of tetanus vaccine for three days in August because a delivery was sent to the wrong district. Staff borrowed 60 doses from a neighbouring clinic, and the supplier now confirms every delivery address by phone."
+  - id: az-04
+    expected_keyword: "Brannoch"
+    question: "Summarize this report in two sentences: The Brannoch tram depot suspended two night routes for a week after a signalling cabinet overheated during a heatwave. Technicians installed a second cooling fan and a temperature sensor, and both routes returned to their normal schedule."
+  - id: az-05
+    expected_keyword: "Selvigan"
+    question: "Summarize this report in two sentences: The Selvigan observatory paused its comet survey for eleven nights after dust jammed the dome's rotation motor. Volunteers cleaned the gearing and fitted a brush seal, and the survey resumed with two extra nights scheduled to recover the lost time."
