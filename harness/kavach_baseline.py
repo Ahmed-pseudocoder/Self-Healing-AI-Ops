@@ -77,7 +77,10 @@ from kavach.rca.evidence import FRAME_ERROR_RATIO_CEILING  # noqa: E402
 from kavach.target import TargetClient, TargetEndpoints  # noqa: E402
 from kavach.verification import fast  # noqa: E402
 
-FAST_SET = CONTROL_PLANE / "kavach" / "verification" / "fast_set.yaml"
+# The set the TARGET declares (simple-rag: fast_set.yaml, unchanged; Fabric:
+# fabric_fast_set.yaml). Hardcoding simple-rag's set refused every Fabric run.
+FAST_SET = CONTROL_PLANE / load_manifest(
+    Path(get_settings().target_path) / "kavach.yaml").verification.fast.set
 API = "http://127.0.0.1:8080"
 TARGET = "http://127.0.0.1:8000"
 PROM = "http://127.0.0.1:9091"
