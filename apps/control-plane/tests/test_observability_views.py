@@ -225,8 +225,10 @@ def _rca_incident(approved: bool, fault_class: str = "F06") -> Incident:
         "approved_action": "rollback_config" if approved else None,
         "diagnosis": {"fault_class": fault_class, "confidence": 0.91,
                       "evidence_ids": ["EV-M02", "EV-C08"]},
+        # The shape `ValidationResult.to_dict()` stores. The fixture used to say
+        # "reasons", which matched the route's bug instead of the real data.
         "validation": {"accepted": approved,
-                       "reasons": [] if approved else
+                       "rejection_reasons": [] if approved else
                        ["fault_class F06 does not match detection F07"]},
     }
     return inc

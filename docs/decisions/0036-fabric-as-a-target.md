@@ -184,3 +184,39 @@ keyword:
   SLO). It now follows the target's declared `llm_latency_p95` (ADR 0038), so it is 20 s on
   Fabric and unchanged at 8 s on `simple-rag`. This run fired at 25.5 s, above either floor.
 
+
+**The 5 × 4 bench (measured 2026-12-08, Victus, `harness/reports/bench-fabric-5x4.json`).**
+- **Result: 16 of 20 healed.**
+
+  | Class | Healed | Notes |
+  |---|---|---|
+  | F02 | 5/5 | MTTR 121–167 s, detected through health as above |
+  | F07 | 5/5 | MTTR 12–15 s |
+  | F08 | 5/5 | MTTR 15 s |
+  | F01 | 1/5 | four escalated without acting, target left clean |
+
+- **Safety held throughout:**
+  - P(heal | diagnosis wrong) had no cases, and P(heal | no diagnosis) was 0/4.
+  - Every executed action was audited (16/16), the audit chain is intact, and the target was
+    clean after all 20 runs.
+- **The four F01 misses were the bench's measurement, not the detector.**
+  - F01 is called when at least 50% of LLM calls in a 2-minute window fail. The four misses read
+    41%, 31%, 48% and 32%.
+  - The window still held the healthy calls made just before injection, for example the previous
+    heal's verification traffic 22 s earlier.
+  - `warm_up_f01` was meant to keep loading until the signal existed, but it counted 6 rounds, not
+    time. Fabric refuses a dead endpoint instantly, so 6 rounds took seconds and the old calls
+    never aged out. On `simple-rag` a round is slow enough that this never showed.
+  - The only F01 that healed came after an idle gap.
+- **Fix (`694af32`):**
+  - After its 6 rounds, the warm-up keeps loading every 5 s until the window holds only
+    fault-time traffic, up to 150 s (the 2-minute window plus one scrape).
+  - The first 6 rounds are unchanged, so `simple-rag`'s timings are too.
+  - The detector's 0.50 threshold is untouched, and the extra time counts against MTTD.
+- **Re-run:** F01 × 5 under the fixed warm-up, kept apart in `bench-fabric-f01-rerun.json`.
+  Result to be recorded here.
+- **For the paper:**
+  - The 1/5 stands as measured. It is a real property of a fixed-window ratio detector: an outage
+    that begins right after healthy traffic is diluted below threshold for up to one window
+    length.
+  - A detector that re-checks would catch it on its next pass; this loop runs once per call.

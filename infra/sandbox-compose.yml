@@ -41,7 +41,7 @@ services:
       POSTGRES_PASSWORD: Password
       POSTGRES_DB: postgres
     ports:
-      - "55432:5432"
+      - "127.0.0.1:55432:5432"
     # Its OWN volume. The project name prefixes it, so this is
     # `kavach-sandbox_sandbox_pgdata` and can never be the target's pgdata.
     volumes:
@@ -96,7 +96,7 @@ services:
       # Overriding `KAVACH_ADMIN_TOKEN` in the environment still works.
       KAVACH_ADMIN_TOKEN: ${KAVACH_ADMIN_TOKEN:-local-dev-token}
     ports:
-      - "18000:8000"
+      - "127.0.0.1:18000:8000"
     volumes:
       # A SEPARATE prompts directory, populated by the sandbox lifecycle from
       # production. This is the whole point: a model-authored patch tried in

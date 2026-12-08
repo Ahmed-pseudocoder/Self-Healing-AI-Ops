@@ -162,3 +162,10 @@ def test_a_no_retrieval_capture_is_selectable_only_when_asked(tmp_path: Path) ->
     assert newest_baseline_doc(tmp_path, "fabric") == ({}, "")
     doc, name = newest_baseline_doc(tmp_path, "fabric", need_rerank=False)
     assert doc["settings"] == {"max_tokens": 0} and name.startswith("baseline-fabric")
+
+
+def test_prompt_digests_without_captured_text_are_not_a_known_good() -> None:
+    """Check 9 asks whether a rollback has something to restore. Digests
+    alone restore nothing, so a frame built from them must say so."""
+    assert (_frame().known_good or {})["prompts"] is True  # old callers: unchanged
+    assert (_frame(prompts_restorable=False).known_good or {})["prompts"] is False
