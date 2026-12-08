@@ -44,9 +44,10 @@ refusal, so the sequence builds:
 
 TWO OPERATIONAL FACTS THE SCRIPT HAS TO RESPECT
 
-**permit() allows five incident starts an hour and an approved heal costs
-two.** Four acts is at most seven incidents, so a single run fits, but a
-THIRD consecutive rehearsal inside one hour will not. The script checks and
+**permit() allows five incidents an hour and an approved heal costs
+one**, counted when its action executes. Four acts is at most four
+incidents, so a single run fits, but a SECOND consecutive rehearsal inside
+one hour will not. The script checks and
 says so rather than letting the blast-radius limiter turn a rehearsal into a
 mystery. Nothing resets it.
 
@@ -422,7 +423,7 @@ def main() -> int:
     model = rca_model()
     say(f"  RCA model          {model or 'UNKNOWN - /v1/system did not say'}")
     say("")
-    say("  NOTE: these four acts cost up to 7 incident starts, and permit()")
+    say("  NOTE: these four acts cost up to 4 incidents, and permit()")
     say("  allows 5 an hour. ONE full run fits. A second rehearsal inside the")
     say("  same hour will hit the blast-radius limiter and park - which is")
     say("  correct behaviour, not a bug. Space rehearsals an hour apart.")
@@ -465,8 +466,8 @@ def main() -> int:
     if any(a.limiter for a in acts):
         say("")
         say("  One or more acts were stopped by permit()'s blast radius, not")
-        say("  by a defect. Five incident starts an hour; an approved heal")
-        say("  costs two. Leave an hour between rehearsals.")
+        say("  by a defect. Five incidents an hour; an approved heal")
+        say("  costs one. Leave an hour between rehearsals.")
     post = corpus()
     healthy = client.is_healthy()
     say(f"  corpus {live} -> {post}   target healthy: {healthy}")

@@ -355,13 +355,13 @@ mode, not a failure rate.
 
 ## 15 — The system refuses to go faster
 
-> `permit()` allows **5 incident starts per sliding hour.**
-> An approved heal costs **2.**
+> `permit()` allows **5 incidents per sliding hour.**
+> An approved heal costs **1**, counted when its action executes.
 >
-> ⇒ at most **2 approved heals per hour**, then it **halts rather than widening.**
+> ⇒ at most **5 heals per hour**, then it **halts rather than widening.**
 >
-> Runs B, C and D spent **445, 443 and 447 of their ~492 minutes waiting**
-> under this limit.
+> Runs B, C and D spent **445, 443 and 447 of their ~492 minutes waiting**:
+> the bench pacer assumed a heal cost 2, so they ran twice as slow as needed.
 
 **Notes.** Worth saying because it is counter-intuitive and reviewers like it:
 the bench takes eight hours to run twenty injections, and **almost all of that
