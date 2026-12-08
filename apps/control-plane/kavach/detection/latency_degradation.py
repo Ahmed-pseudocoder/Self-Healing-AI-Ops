@@ -104,7 +104,10 @@ def evaluate(
     thresholds: Thresholds | None = None,
 ) -> Detection:
     """Decide from metric values and the fast-set outcome. Pure function."""
-    t = thresholds or Thresholds()
+    # ADR 0038: twice the TARGET's declared SLO, carried in by `collect`.
+    # Fabric declares 10.0s, so 20s; absent, 8.0s exactly as before.
+    slo = metrics.get("llm_latency_slo_s")
+    t = thresholds or (Thresholds(p95_floor_s=2 * slo) if slo else Thresholds())
     ev: list[Evidence] = []
     reasons: list[str] = []
 
@@ -141,7 +144,7 @@ def evaluate(
         kind="generation_p95_s",
         source='ragapp_llm_duration_seconds_bucket{operation="generation"}',
         value=round(p95, 3),
-        expected=f"> {t.p95_floor_s}s (2 x the declared 4.0s SLO)",
+        expected=f"> {t.p95_floor_s}s (2 x the declared {t.p95_floor_s / 2}s SLO)",
         supports_fault=slow,
     ))
     ev.append(Evidence(
@@ -189,10 +192,13 @@ def evaluate(
 
 def collect(signals: Signals) -> Readings:
     """Read the detector's signals. `promql` is injected so tests stay offline."""
-    return {
+    readings: Readings = {
         key: signals.promql(signals.prometheus_url, scope(signals.project, expr))
         for key, expr in QUERIES.items()
     }
+    if signals.llm_latency_slo_s:
+        readings["llm_latency_slo_s"] = signals.llm_latency_slo_s
+    return readings
 
 
 SPEC = DetectorSpec(

@@ -354,6 +354,7 @@ def run_once(
     baseline: dict[str, Any] | None = None,
     faults: list[str] | None = None,
     application_service: str = "backend",
+    llm_latency_slo_s: float | None = None,
 ) -> Incident:
     """One pass of detect -> heal -> verify.
 
@@ -434,6 +435,7 @@ def run_once(
         promql=promql,
         client=client,
         baseline=baseline or {},
+        llm_latency_slo_s=llm_latency_slo_s,
     )
     specs = declared_specs(faults)
     detection = det.run_all(specs, signals, pre_fast.passed, pre_fast.pass_rate)

@@ -762,6 +762,9 @@ class LoopRunner:
                 faults = self.manifest().faults
                 spec = self.manifest().evidence
                 app_service = spec.application_service if spec else "backend"
+                # F02's floor is 2 x this (ADR 0038). simple-rag declares 4.0.
+                latency_slo = next((x.threshold for x in self.manifest().slo
+                                    if x.name == "llm_latency_p95"), None)
             except Exception as exc:
                 # A missing safety policy is the same class of refusal as a missing
                 # baseline: there is nothing safe to run under.
@@ -815,6 +818,7 @@ class LoopRunner:
                         baseline=self.baseline_doc(),
                         faults=faults,
                         application_service=app_service,
+                        llm_latency_slo_s=latency_slo,
                     )
                     # Park the plan and free the slot BEFORE the result is
                     # visible. The status used to be stored first and the slot

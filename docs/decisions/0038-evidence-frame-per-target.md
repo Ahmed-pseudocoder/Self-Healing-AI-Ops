@@ -74,3 +74,15 @@ The default `backend` makes this a no-op for simple-rag.
 - **simple-rag records gain one key.** Incident payloads now record `known_good` in the frame
   dict. Nothing the model reads changes.
 - **Agent Zero (ADR 0037) will declare its own `evidence:` the same way.**
+
+## Amendment (2026-12-08): F02's floor follows the target's SLO
+
+- **The gap:** the F02 detector's floor was hardcoded at 8 s, which is 2 × `simple-rag`'s
+  declared 4.0 s `llm_latency_p95`. Fabric declares 10.0 s and its healthy p95 at baseline was
+  6.9 s, so the gap to a false F02 was 1.1 s.
+- **The change:**
+  - The runner passes the manifest's `llm_latency_p95` threshold to the loop, the loop puts it in
+    `Signals`, and the detector's `collect` carries it to `evaluate`.
+  - The floor is 2 × that value, per PRD §6. Absent, the floor is 8.0 s as before.
+- **simple-rag:** it declares 4.0 s, so its floor is 8.0 s and its evidence wording
+  `> 8.0s (2 x the declared 4.0s SLO)` is byte-identical. `tests/test_f02_detection.py` pins both.

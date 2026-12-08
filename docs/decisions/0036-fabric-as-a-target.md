@@ -161,3 +161,26 @@ keyword:
 - **The owner's decision:** keep F02 in Fabric's bench and report the outcome as measured,
   rather than drop it or tune the budget.
 
+**F02: the prediction was wrong (measured 2026-12-08, Victus, one run).**
+- **Result:**
+  - F02 was detected and healed in 103.2 s. The LLM diagnosed F02 at 0.90, and
+    `switch_llm_endpoint` moved to the backup proxy. Incident `INC-20261208-081357`.
+- **What actually failed the fast set: health, not the answers.**
+  - All three answers were correct, in 14.5–19.1 s, inside the 120 s budget, as predicted.
+  - But `/healthz` returned 503. It asks Ollama `/api/tags` through the same slowed proxy with a
+    5 s timeout, the toxic exceeds that, and a failing health probe fails the fast set.
+  - The latency detector then read generation p95 at 25.5 s with 0% errors, which is F02.
+- **Why the prediction missed it:** before onboarding, only chat latency was measured, never the
+  health probe.
+- **It is not special help for Fabric.** The adapter's health check (§5.2 item, ours) copies
+  `simple-rag`'s `_check_ollama` exactly: the same `/api/tags` call through the runtime endpoint,
+  with the same 5 s timeout. So the same contract detects F02 on both targets. On `simple-rag` the
+  answers break as well; on Fabric only the health probe does.
+- **For the paper:** on a one-call-per-question application, this F02 is detected through
+  endpoint health, not through answer quality or the time budget. A slowdown below the 5 s health
+  timeout would therefore still go undetected on Fabric, which keeps the original reasoning
+  intact for smaller toxics.
+- **What it exposed:** the F02 detector's floor was hardcoded at 8 s (2 × `simple-rag`'s 4.0 s
+  SLO). It now follows the target's declared `llm_latency_p95` (ADR 0038), so it is 20 s on
+  Fabric and unchanged at 8 s on `simple-rag`. This run fired at 25.5 s, above either floor.
+
