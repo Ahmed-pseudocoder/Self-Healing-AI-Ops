@@ -224,7 +224,11 @@ class F07PromptRegression(Fault):
         if not self.path.is_file():
             raise RuntimeError(f"no prompt file at {self.path}; cannot inject F07")
 
-        before = self.path.read_text(encoding="utf-8")
+        # Bytes, not `read_text`: that turns CRLF into LF, so a checkout with
+        # CRLF line endings (Fabric on the Victus, 2026-12-08) hashed to
+        # something the target never reported, and `revert` would have written
+        # back different bytes than it found. The target hashes raw bytes.
+        before = self.path.read_bytes().decode("utf-8")
         reported = self.reported_digests()
         if reported.get(self.prompt_file) != digest(before):
             # The host file and the file the container reads are not the same

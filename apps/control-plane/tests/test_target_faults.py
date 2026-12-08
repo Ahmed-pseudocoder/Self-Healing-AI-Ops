@@ -69,3 +69,33 @@ def test_f07_edits_the_target_s_own_prompt_file(tmp_path: Path) -> None:
     fab = F07PromptRegression(client, tmp_path, **edit_for("fabric"))
     assert fab.path == tmp_path / "summarize" / "system.md"
     assert "sentiment" in fab.degraded_prompt
+
+
+def test_f07_round_trips_crlf_bytes_exactly(tmp_path: Path) -> None:
+    """A CRLF checkout must hash as the target hashes it (raw bytes) and come
+    back byte-identical on revert (Fabric on the Victus, 2026-12-08)."""
+    import hashlib
+
+    from harness.faults.f07_prompt_regression import F07PromptRegression, edit_for
+
+    raw = b"# IDENTITY\r\nYou summarize.\r\n"
+    f = tmp_path / "summarize" / "system.md"
+    f.parent.mkdir()
+    f.write_bytes(raw)
+
+    class _Client:
+        def config(self) -> dict[str, Any]:
+            got = hashlib.sha256(f.read_bytes()).hexdigest()[:12]
+            return {"prompt_version": {"files": {"summarize/system.md": got}}}
+
+        def settings(self) -> dict[str, Any]:
+            return {}
+
+        def config_hash(self) -> str:
+            return "h"
+
+    fault = F07PromptRegression(_Client(), tmp_path, **edit_for("fabric"))  # type: ignore[arg-type]
+    fault.inject()
+    assert f.read_bytes() != raw
+    fault.revert()
+    assert f.read_bytes() == raw
