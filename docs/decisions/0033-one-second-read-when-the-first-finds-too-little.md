@@ -1,7 +1,7 @@
 # ADR 0033 — One second read when the first finds too little
 
 **Date:** 2026-11-21
-**Status:** Accepted by the owner 2026-11-21 ("write fix now, deploy later"). Merged in PR #3 (`2c0ceb4`) and **deployed 2026-11-21** after the night bench's replacement runs, so those runs measured the same code as the runs they replace. **Not yet observed firing in a live run**; see "Measured after deploying".
+**Status:** Accepted by the owner 2026-11-21 ("write fix now, deploy later"). Merged in PR #3 (`2c0ceb4`) and **deployed 2026-11-21** after the night bench's replacement runs, so those runs measured the same code as the runs they replace. **Observed firing live on 2026-12-07: 6 of 6 delayed-approval F02 runs**, all healed; see "Second bench".
 Tests: `tests/test_f02_loop.py` §4 (4). Against the loop without this change, the night-bench case and the fail-closed case fail; the two "does not wait" cases pass either way, as they should.
 **Related:** [ADR 0026](0026-detection-asks-the-fast-set-at-once-verification-does-not.md)
 
@@ -113,3 +113,41 @@ the conversation of 2026-11-21: a human approval delay does **not** make the old
   conversation, but it is a guess.
 - **To observe it:** more delayed-approval F02 runs (`--approve-after`), checking each approved
   incident for `detection.first_read`.
+
+## Second bench (2026-12-07): the second read fired in 6 of 6
+
+**The bench.**
+- Six F02 runs on the paper corpus (30 chunks), `gpt-oss-120b` via Groq.
+- `harness/report.py --reps 6 --approve-after 45`, the same method as the first bench.
+- Output: `harness/reports/bench-f02-second-read-2.json` and `.log`.
+
+**Results.**
+
+| | |
+|---|---|
+| Healed | 6/6, MTTR 494.5–499.4 s (includes the 45 s wait) |
+| False heals | 0/6 |
+| Model's diagnosis | F02 → `switch_llm_endpoint` in 6/6 |
+| Second read fired | **6/6** |
+
+**How "fired" was checked.** Each resolved incident's stored payload was read from
+Postgres. All six hold `detection.first_read` with verdict `INSUFFICIENT_EVIDENCE`, and
+every one gives the reason seen in the night bench: "0.0 generation calls completed in
+the window". The second read, 20 s later, found the evidence and the heal went ahead.
+Without this change each of these six runs would have escalated without acting: the
+night bench's failure, reproduced six times and recovered six times.
+
+**What this changes.**
+- The fix is now seen working live, not only in tests.
+- With a 45 s approval delay the race was lost on the first read every time here,
+  against 0 of 2 on 2026-11-21. Why the two days differ has **not** been
+  investigated. The 2026-11-21 incidents cannot be re-read: that database was lost
+  when the laptop was formatted, so that "No" rests on the check made at the time.
+- So the first bench's conclusion, "the old code loses only when the scrape timing
+  falls badly", still holds as a description, but how often that happens is clearly
+  not small under a delayed approval. The guess of one-third to one-half was too low
+  for this day.
+
+**Correction.** A status message on 2026-12-08 reported the fix firing 0 of 6. No
+check had been made when that was written, and the first check afterwards queried a
+wrong API path and got a 404. The database read above is the measurement.
