@@ -247,7 +247,10 @@ services:
       # become merely procedural (the code chooses not to). Two text files is
       # the whole blast radius; `executor/prompt_rollback.py` refuses any name
       # that is not a bare `*.txt` resolving inside this directory.
-      - ${TARGET_REPO:-../../Target_RAG-App}/prompts:/app/target/prompts
+      #
+      # TARGET_PROMPTS is the manifest's `versioned_paths.prompts` without the
+      # leading ./ (Fabric: data/patterns, ADR 0036). Default unchanged.
+      - ${TARGET_REPO:-../../Target_RAG-App}/${TARGET_PROMPTS:-prompts}:/app/target/${TARGET_PROMPTS:-prompts}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
