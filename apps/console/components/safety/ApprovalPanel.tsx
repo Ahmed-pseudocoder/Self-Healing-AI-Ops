@@ -88,11 +88,26 @@ export function ApprovalPanel({
   const [phase, setPhase] = useState<
     "idle" | "confirm-approve" | "approving" | "rejecting" | "sending-reject"
   >("idle");
-  const [failed, setFailed] = useState("");
-  const [canCheckStatus, setCanCheckStatus] = useState(false);
+  // What went wrong, and whether a read-only status check is offered for it.
+  // One value: the message and its check button were two flags always set
+  // together, and could be set apart.
+  const [notice, setNotice] = useState<{
+    message: string;
+    canCheck: boolean;
+  } | null>(null);
+  // Separate from `phase` on purpose: a status check can run while the reject
+  // form stays open with its typed reason.
   const [checkingStatus, setCheckingStatus] = useState(false);
-  const [planUnavailable, setPlanUnavailable] = useState(false);
-  const [terminalResolved, setTerminalResolved] = useState(false);
+  // Whether the plan can still be decided here. "resolved" is final: once the
+  // server has recorded a decision nothing reopens the panel. Was two flags
+  // (planUnavailable, terminalResolved) whose ordering kept them consistent.
+  const [lock, setLockState] = useState<"open" | "plan-missing" | "resolved">(
+    "open",
+  );
+  const failed = notice?.message ?? "";
+  const canCheckStatus = notice?.canCheck ?? false;
+  const planUnavailable = lock === "plan-missing";
+  const terminalResolved = lock === "resolved";
   const [standaloneOutcome, setStandaloneOutcome] =
     useState<DecisionOutcome | null>(null);
 
@@ -110,18 +125,21 @@ export function ApprovalPanel({
   // Synchronous guard against double-clicks landing before the disabled state commits.
   const sendingRef = useRef(false);
   const attemptSeqRef = useRef(0);
-  const terminalResolvedRef = useRef(false);
-  const localPlanUnavailableRef = useRef(false);
+  // Mirrors `lock` for synchronous reads inside async handlers.
+  const lockRef = useRef<"open" | "plan-missing" | "resolved">("open");
+  const setLock = (next: "open" | "plan-missing" | "resolved"): void => {
+    if (lockRef.current === "resolved") return;
+    lockRef.current = next;
+    if (mountedRef.current) setLockState(next);
+  };
   const externalPlanUnavailableRef = useRef(externalPlanUnavailable);
   useLayoutEffect(() => {
     externalPlanUnavailableRef.current = externalPlanUnavailable;
   }, [externalPlanUnavailable]);
   const isPlanUnavailable = (): boolean =>
-    localPlanUnavailableRef.current || externalPlanUnavailableRef.current;
-  const markTerminalResolved = (): void => {
-    terminalResolvedRef.current = true;
-    if (mountedRef.current) setTerminalResolved(true);
-  };
+    lockRef.current === "plan-missing" || externalPlanUnavailableRef.current;
+  const isResolved = (): boolean => lockRef.current === "resolved";
+  const markTerminalResolved = (): void => setLock("resolved");
 
   const decision = incident.decision;
   const action = incident.action;
@@ -192,10 +210,8 @@ export function ApprovalPanel({
     | "unreachable"
     | "stale";
 
-  const setLocalPlanUnavailable = (unavailable: boolean): void => {
-    localPlanUnavailableRef.current = unavailable;
-    if (mountedRef.current) setPlanUnavailable(unavailable);
-  };
+  const setLocalPlanUnavailable = (unavailable: boolean): void =>
+    setLock(unavailable ? "plan-missing" : "open");
 
   const reconcileStatus = async (
     targetId: string,
@@ -205,7 +221,7 @@ export function ApprovalPanel({
     attemptId: number,
   ): Promise<ReconcileResult> => {
     const isStaleAttempt = (): boolean =>
-      attemptId !== attemptSeqRef.current || terminalResolvedRef.current;
+      attemptId !== attemptSeqRef.current || isResolved();
     try {
       const { data, error } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: targetId } },
@@ -225,8 +241,7 @@ export function ApprovalPanel({
             runId: extractRunId(data.status, data.outcome),
           });
           if (mountedRef.current) {
-            setFailed("");
-            setCanCheckStatus(false);
+            setNotice(null);
           }
           onDecided();
           return "reconciled";
@@ -236,8 +251,7 @@ export function ApprovalPanel({
           const missingMsg =
             `${contextPrefix} ${targetId} is still recorded as awaiting approval, but its parked executable plan is unavailable. Use control-plane recovery without replaying the decision; you can run a read-only status check again.`;
           if (mountedRef.current) {
-            setFailed(missingMsg);
-            setCanCheckStatus(true);
+            setNotice({ message: missingMsg, canCheck: true });
           }
           emitOutcome({
             incidentId: targetId,
@@ -252,8 +266,7 @@ export function ApprovalPanel({
         const pendingMsg =
           `${contextPrefix} A read-only check shows ${targetId} is still awaiting approval. Check status again before retrying.`;
         if (mountedRef.current) {
-          setFailed(pendingMsg);
-          setCanCheckStatus(true);
+          setNotice({ message: pendingMsg, canCheck: true });
         }
         emitOutcome({
           incidentId: targetId,
@@ -274,8 +287,7 @@ export function ApprovalPanel({
       ? `Cannot reach the Kavach control plane to confirm whether the ${verb} for ${targetId} was recorded. Start it with \`make dev-api\`, then check status before trying again.`
       : `${contextPrefix} Cannot reach the Kavach control plane to confirm ${targetId}'s current state. Start it with \`make dev-api\`, then check status before trying again.`;
     if (mountedRef.current) {
-      setFailed(unreachableMsg);
-      setCanCheckStatus(true);
+      setNotice({ message: unreachableMsg, canCheck: true });
     }
     emitOutcome({
       incidentId: targetId,
@@ -288,16 +300,15 @@ export function ApprovalPanel({
   };
 
   const openApproveConfirmation = (): void => {
-    if (busy || !readToEnd || isPlanUnavailable() || terminalResolvedRef.current) {
+    if (busy || !readToEnd || isPlanUnavailable() || isResolved()) {
       return;
     }
-    setFailed("");
-    setCanCheckStatus(false);
+    setNotice(null);
     setPhase("confirm-approve");
   };
 
   const openRejectForm = (): void => {
-    if (busy || isPlanUnavailable() || terminalResolvedRef.current) return;
+    if (busy || isPlanUnavailable() || isResolved()) return;
     setPhase("rejecting");
   };
 
@@ -311,7 +322,7 @@ export function ApprovalPanel({
       sendingRef.current ||
       busy ||
       isPlanUnavailable() ||
-      terminalResolvedRef.current
+      isResolved()
     ) {
       return;
     }
@@ -319,8 +330,7 @@ export function ApprovalPanel({
     const attemptId = ++attemptSeqRef.current;
     const targetId = incident.incident_id;
     setPhase("approving");
-    setFailed("");
-    setCanCheckStatus(false);
+    setNotice(null);
     setStandaloneOutcome(null);
     try {
       const { data, error, response } = await api.POST(
@@ -346,8 +356,7 @@ export function ApprovalPanel({
             const busyMsg =
               `Conflict (409): another loop run is already in flight${detail ? ` (${detail})` : ""}. Wait for it to finish, then check status before approving.`;
             if (mountedRef.current) {
-              setFailed(busyMsg);
-              setCanCheckStatus(true);
+              setNotice({ message: busyMsg, canCheck: true });
             }
             emitOutcome({
               incidentId: targetId,
@@ -367,7 +376,7 @@ export function ApprovalPanel({
         const message = detail
           ? `The control plane refused the approval: ${detail}`
           : "The control plane refused the approval.";
-        if (mountedRef.current) setFailed(message);
+        if (mountedRef.current) setNotice({ message, canCheck: false });
         emitOutcome({
           incidentId: targetId,
           kind: "error",
@@ -412,7 +421,7 @@ export function ApprovalPanel({
       sendingRef.current ||
       busy ||
       isPlanUnavailable() ||
-      terminalResolvedRef.current ||
+      isResolved() ||
       reason.trim().length < 3
     ) {
       return;
@@ -421,8 +430,7 @@ export function ApprovalPanel({
     const attemptId = ++attemptSeqRef.current;
     const targetId = incident.incident_id;
     setPhase("sending-reject");
-    setFailed("");
-    setCanCheckStatus(false);
+    setNotice(null);
     setStandaloneOutcome(null);
     let resolvedOnServer = false;
     try {
@@ -465,7 +473,7 @@ export function ApprovalPanel({
         const message = detail
           ? `The control plane refused the rejection: ${detail}`
           : `The control plane refused the rejection${statusSuffix}.`;
-        if (mountedRef.current) setFailed(message);
+        if (mountedRef.current) setNotice({ message, canCheck: false });
         emitOutcome({
           incidentId: targetId,
           kind: "error",
@@ -501,7 +509,7 @@ export function ApprovalPanel({
   };
 
   const checkStatus = async (): Promise<void> => {
-    if (checkingStatus || busy || terminalResolvedRef.current) return;
+    if (checkingStatus || busy || isResolved()) return;
     const attemptId = ++attemptSeqRef.current;
     setCheckingStatus(true);
     try {
