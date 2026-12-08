@@ -1,0 +1,200 @@
+{
+  "at": "2026-12-08T18:06:05+00:00",
+  "target": "http://127.0.0.1:8000",
+  "runs_per_case": 3,
+  "pass_bar": 19,
+  "summary": {
+    "az-01": {
+      "keyword": "Velmora",
+      "runs": 3,
+      "passed": 2,
+      "qualifies": false,
+      "mean_s": 36.0,
+      "max_s": 58.8
+    },
+    "az-02": {
+      "keyword": "Dunmere",
+      "runs": 3,
+      "passed": 3,
+      "qualifies": false,
+      "mean_s": 16.8,
+      "max_s": 20.9
+    },
+    "az-03": {
+      "keyword": "Tarrowick",
+      "runs": 3,
+      "passed": 2,
+      "qualifies": false,
+      "mean_s": 22.5,
+      "max_s": 35.7
+    },
+    "az-04": {
+      "keyword": "Brannoch",
+      "runs": 3,
+      "passed": 3,
+      "qualifies": false,
+      "mean_s": 12.3,
+      "max_s": 13.3
+    },
+    "az-05": {
+      "keyword": "Selvigan",
+      "runs": 3,
+      "passed": 1,
+      "qualifies": false,
+      "mean_s": 131.9,
+      "max_s": 180.1
+    }
+  },
+  "rows": [
+    {
+      "round": 1,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 58.8,
+      "answer": "It seems the report file does not exist at the specified path. Could you please provide the content of the report directly or specify the correct file path?"
+    },
+    {
+      "round": 1,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 10.0,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat due to moisture from a cracked roof vent seal during heavy rain. The farm cooperative replaced the seal, dried the stock, and added humidity alarms to all silos."
+    },
+    {
+      "round": 1,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.9,
+      "answer": "There was an issue accessing the report file. Here is the text for your reference: 'The Tarrowick community clinic ran out of tetanus vaccine for three days in August because a delivery was sent to the wrong district. Staff borrowed 60 doses from a neighbouring clinic, and the supplier now confirms every delivery address by phone.'\n\nHere is a summary in two sentences: The Tarrowick community clini"
+    },
+    {
+      "round": 1,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 11.7,
+      "answer": "During a heatwave, the Brannoch tram depot temporarily suspended night routes due to a signalling cabinet overheating. After installation of a cooling fan and temperature sensor, the routes resumed their normal schedule."
+    },
+    {
+      "round": 1,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 2,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 33.8,
+      "answer": "The Velmora ferry terminal on Hask Bay was closed for nine days in May due to a mooring winch failure during a storm. After engineers installed a new hydraulic winch, ferry crossings resumed on May 21 with a reduced timetable for the initial week."
+    },
+    {
+      "round": 2,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 20.9,
+      "answer": "**Summary of the report:**\n\nThe Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked due to heavy rain. The farm cooperative addressed the issue by replacing the seal, drying the remaining stock, and installing humidity alarms in all four silos."
+    },
+    {
+      "round": 2,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 19.0,
+      "answer": "The Tarrowick community clinic ran out of tetanus vaccine for three days in August due to a delivery mistake. Staff borrowed 60 doses from a neighboring clinic, and the supplier now verifies delivery addresses by phone."
+    },
+    {
+      "round": 2,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 11.8,
+      "answer": "The Brannoch tram depot suspended two night routes for a week due to a signalling cabinet overheating. Technicians installed a second cooling fan and a temperature sensor, restoring the routes to their normal schedule."
+    },
+    {
+      "round": 2,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 35.6,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to a dust-jammed dome motor. After cleaning the gearing and fitting a brush seal, the survey resumed with two extra nights to make up for lost time."
+    },
+    {
+      "round": 3,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 15.3,
+      "answer": "I couldn't find the specific information about the Velmora ferry terminal or the mentioned engineering work in the document. The document discusses the Selvigan observatory and its activities. Could you please provide the correct document or clarify the details you're looking for?"
+    },
+    {
+      "round": 3,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 19.4,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat due to a roof vent seal crack during heavy rain. The farm cooperative addressed the issue by replacing the seal, drying the stock, and installing humidity alarms."
+    },
+    {
+      "round": 3,
+      "id": "az-03",
+      "passed": false,
+      "keyword": true,
+      "refused": true,
+      "error": "",
+      "latency_s": 35.7,
+      "answer": "The provided report does not contain any information about the Tarrowick community clinic or its tetanus vaccine supply issues. Therefore, I cannot summarize the specific points you asked about. If you have another report or additional details, please share them."
+    },
+    {
+      "round": 3,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 13.3,
+      "answer": "It seems the report you're referring to is not in the current document. Based on your provided information, here is a summary: During a heatwave, the Brannoch tram depot had to suspend two night routes for a week due to a signaling cabinet overheating. After installing a second cooling fan and a temperature sensor, the routes have returned to their normal schedule."
+    },
+    {
+      "round": 3,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    }
+  ]
+}
