@@ -192,6 +192,17 @@ def declared_faults() -> list[str] | None:
     return load(Path(get_settings().target_path) / "kavach.yaml").faults
 
 
+def application_service() -> str:
+    """The service Kavach names on an incident: the target's
+    `evidence.application_service`, `backend` when undeclared - the same
+    rule as the runner, so the bench scores against what Kavach was told."""
+    from kavach.config import get_settings
+    from kavach.onboarding.manifest import load
+
+    spec = load(Path(get_settings().target_path) / "kavach.yaml").evidence
+    return spec.application_service if spec else "backend"
+
+
 def cmd_inject(args: argparse.Namespace) -> int:
     refuse_undeclared([args.fault], declared_faults())
     client = client_for(args.admin_token)

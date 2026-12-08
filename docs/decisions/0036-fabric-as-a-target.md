@@ -230,8 +230,11 @@ keyword:
   - The bench waited 26 min under the breaker, which allows 3 F01 heals per 30 min. Nothing
     was reset.
   - Localization prints 0/5 because the scorer expects `backend`. Every run named `fabric`, the
-    service actually faulted, so this is a scorer label and not a wrong diagnosis. The scorer
-    is left unchanged.
+    service actually faulted, so this is a scorer label and not a wrong diagnosis.
+  - The scorer now reads the target's `evidence.application_service` (`backend` when undeclared,
+    the runner's own rule). The stored reports keep the 0/5 they printed.
+  - The figure carries no information either way. The loop sets the incident's service to
+    that same declared name (`loop.py`), so localization is 1-way by construction.
   - The 1/5 above stays as the first measurement. This 5/5 is reported next to it, not
     instead of it.
 - **For the paper:**

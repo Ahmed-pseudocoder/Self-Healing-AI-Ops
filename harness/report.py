@@ -65,7 +65,7 @@ CONTROL_PLANE = ROOT / "apps" / "control-plane"
 sys.path[:0] = [str(ROOT), str(CONTROL_PLANE)]
 
 from harness.faults.base import refuse_undeclared  # noqa: E402
-from harness.inject import declared_faults  # noqa: E402
+from harness.inject import application_service, declared_faults  # noqa: E402
 from harness.kavach_baseline import (  # noqa: E402
     CLASSES,
     FAST_SET,
@@ -258,6 +258,7 @@ class Run:
     # and only one of them is the system under test.
     escalation_reason: str = ""
     service: str = ""
+    expected_service: str = "backend"
     action: str = ""
     executed: bool = False
     resolved: bool = False
@@ -326,7 +327,7 @@ class Run:
 
     @property
     def localization_correct(self) -> bool:
-        return self.service == "backend"
+        return self.service == self.expected_service
 
 
 def audit_has_execution(incident_id: str) -> bool:
@@ -359,8 +360,9 @@ def audit_has_execution(incident_id: str) -> bool:
 
 
 def one_run(client: TargetClient, fault_class: str, rep: int,
-            pacer: Pacer, approve_after_s: float = 0.0) -> Run:
-    r = Run(fault_class=fault_class, rep=rep)
+            pacer: Pacer, approve_after_s: float = 0.0,
+            expected_service: str = "backend") -> Run:
+    r = Run(fault_class=fault_class, rep=rep, expected_service=expected_service)
     r.paced_wait_s = pacer.wait_for(INCIDENTS_PER_RUN, fault_class)
 
     ok, _ = drain(client)
@@ -613,7 +615,8 @@ def emit(bench: Bench, classes: list[str], reps: int) -> bool:
     say("-" * 78)
     say("LOCALIZATION, WITH ITS DENOMINATOR (PRD section 10.2)")
     say("-" * 78)
-    say("  Every implemented fault lands on `backend`, so this is a 1-way")
+    declared = sorted({r.expected_service for r in runs}) or ["backend"]
+    say(f"  Every implemented fault lands on `{'`, `'.join(declared)}`, so this is a 1-way")
     say(f"  choice dressed as a {len(classes)}-way one. Stated first because a reviewer")
     say("  finds it in one question.")
     conf: Counter[tuple[str, str]] = Counter(
@@ -794,9 +797,10 @@ def main() -> int:
     say(f"  RCA model          {bench.model or 'UNKNOWN - /v1/system did not say'}")
     say("")
     pacer = Pacer()
+    service = application_service()
     for rep in range(1, args.reps + 1):
         for fc in classes:
-            r = one_run(client, fc, rep, pacer, args.approve_after)
+            r = one_run(client, fc, rep, pacer, args.approve_after, service)
             bench.runs.append(r)
             say(f"  rep {rep} {fc}  detect={r.mttd_s}s llm={r.llm_class or '-'}"
                 f"({r.llm_confidence})->{r.llm_action or '-'} "
