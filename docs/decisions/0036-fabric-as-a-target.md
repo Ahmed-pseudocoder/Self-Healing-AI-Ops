@@ -78,3 +78,41 @@ healthy target**, as for `simple-rag` and LightRAG:
   provides one.
 - **Timings are its own:** Fabric's answer length and latency differ from `simple-rag`'s, so its MTTD
   and MTTR are reported separately, against its own baseline.
+
+## Amendments (2026-12-08), from reading Fabric's code before writing any
+
+**1. Addition #8: Fabric's Ollama connector honours `max_tokens`.** Approved by the owner.
+- **The gap:** Fabric's `--maxTokens` reaches seven of its AI providers but **not Ollama**.
+  `internal/plugins/ai/ollama/ollama.go` never sends `num_predict`.
+- **Why it matters:** F08 is a `max_tokens` clamp (`harness/faults/f08_config_regression.py`).
+  On Fabric it would have no effect.
+- **The change:** one line, sending `num_predict` when `MaxTokens` is set. It is the same
+  behaviour Fabric's other providers already have.
+- **What it buys:** F08 stays the same fault, with the same injector, on both targets.
+- **The rejected alternative:** a different setting for Fabric's F08. That would make F08 a
+  different fault on each target.
+- **This is the one addition that touches Fabric's logic.**
+
+**2. The additions run on a second port, in the same process.**
+- **Why:** Fabric's API-key middleware covers every route. Its no-key mode accepts only
+  loopback requests. So Prometheus and Kavach, calling from containers, could reach
+  `/metrics` and `/healthz` only by changing Fabric's auth code.
+- **Instead:** additions #1 to #4 are a separate Gin engine, the "Kavach adapter", started
+  from `Serve`. Fabric's own API, and its authentication, are untouched.
+- **Its auth:** `/v1/admin/config` is gated by its own `X-Admin-Token`, as on `simple-rag`.
+  `/healthz` and `/metrics` are open, as on `simple-rag`.
+- **How `/v1/chat` works:**
+  - It builds the session with Fabric's own `Chatter.BuildSession`, the same pattern-application
+    path as `/chat`.
+  - It sends through an Ollama client that the adapter owns, built by Fabric's own
+    `ollama.NewClient`.
+  - That client is rebuilt when `llm_base_url`, `llm_model` or `llm_timeout_s` changes. This is
+    how `switch_llm_endpoint` takes effect without a restart.
+
+**3. Patterns as prompts.** The manifest declares `prompt_files` (ADR 0035, 4e) as the one
+fixed pattern's `system.md`. Only that pattern is reported in `prompt_version`.
+
+**4. No corpus.** The adapter exports `ragapp_corpus_chunks 0` and `ragapp_corpus_files 0`.
+This says truthfully that there is no corpus, so Kavach's unchanged-corpus guard and preflight
+read a constant instead of a missing series.
+

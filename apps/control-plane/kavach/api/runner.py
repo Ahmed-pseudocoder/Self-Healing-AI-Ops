@@ -46,6 +46,7 @@ from kavach.db.store import IncidentStore
 from kavach.detection import base as det
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
 from kavach.executor.base import registry
+from kavach.executor.prompt_rollback import DEFAULT_PATTERN
 from kavach.llm import providers
 from kavach.onboarding.baseline import _promql
 from kavach.onboarding.manifest import Manifest, load
@@ -472,6 +473,10 @@ class LoopRunner:
                 "dir": str((Path(self.settings.target_path) / declared).resolve()),
                 "files": dict(contents),
             }
+            # Only when declared, so simple-rag's repair values are unchanged.
+            pattern = self.manifest().prompt_files
+            if pattern != DEFAULT_PATTERN:
+                values["rollback_prompt"]["pattern"] = pattern
         return values
 
     @property

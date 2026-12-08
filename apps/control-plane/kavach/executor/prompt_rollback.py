@@ -42,7 +42,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
+from fnmatch import fnmatchcase
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from kavach.executor.config_rollback import ActionError, idempotency_key
@@ -60,6 +61,10 @@ RISK_TIER = "MEDIUM"
 # name becomes a filesystem path, so it is a trust boundary even though both
 # sides of it are currently trusted.
 SUFFIX = ".txt"
+# The manifest's default `prompt_files`. With it, `resolve` is the flat-`*.txt`
+# check above, unchanged. A target that keeps prompts in subfolders (Fabric:
+# `<pattern>/system.md`) declares its own glob (ADR 0035 4(e)).
+DEFAULT_PATTERN = "*" + SUFFIX
 
 
 def digest(text: str) -> str:
@@ -67,8 +72,10 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-def resolve(prompts_dir: Path, name: str) -> Path:
+def resolve(prompts_dir: Path, name: str, pattern: str = DEFAULT_PATTERN) -> Path:
     """Map a reported prompt name to a path inside `prompts_dir`, or refuse."""
+    if pattern != DEFAULT_PATTERN:
+        return _resolve_declared(prompts_dir, name, pattern)
     if not name or name != Path(name).name or name in (".", ".."):
         raise ActionError(
             f"refusing a prompt name that is not a bare filename: {name!r}"
@@ -88,6 +95,28 @@ def resolve(prompts_dir: Path, name: str) -> Path:
     return path
 
 
+def _resolve_declared(prompts_dir: Path, name: str, pattern: str) -> Path:
+    """`resolve` for a declared glob: the name must match it component by
+    component, with no '..', no absolute path and no backslash, and must still
+    land exactly where it says once symlinks are resolved."""
+    # Split the raw text, not a PurePosixPath, which would quietly drop "."
+    # and an empty component instead of refusing them.
+    parts = tuple(name.split("/")) if name else ()
+    want = tuple(pattern.split("/"))
+    if (not parts or "\\" in name or PurePosixPath(name).is_absolute()
+            or any(p in ("", ".", "..") for p in parts)
+            or len(parts) != len(want)
+            or not all(fnmatchcase(p, w) for p, w in zip(parts, want, strict=True))):
+        raise ActionError(
+            f"refusing a prompt name that does not match {pattern!r}: {name!r}")
+    root = prompts_dir.resolve()
+    path = (root / name).resolve()
+    if path != root.joinpath(*parts):
+        raise ActionError(
+            f"refusing to write outside {root}: {name!r} resolves to {path}")
+    return path
+
+
 @dataclass
 class PromptRollback:
     """A restore of specific prompt files, with its inverse captured up front."""
@@ -98,6 +127,8 @@ class PromptRollback:
     # that are not already at that text.
     target_prompts: dict[str, str] = field(default_factory=dict)
     name: str = ACTION_NAME
+    # The manifest's `prompt_files` (ADR 0035 4(e)); the default is unchanged.
+    pattern: str = DEFAULT_PATTERN
     risk_tier: str = RISK_TIER
 
     pre_state: dict[str, Any] = field(default_factory=dict)
@@ -146,7 +177,7 @@ class PromptRollback:
         current: dict[str, str] = {}
         needed: dict[str, str] = {}
         for name, want in self.target_prompts.items():
-            path = resolve(self.prompts_dir, name)
+            path = resolve(self.prompts_dir, name, self.pattern)
             if not path.is_file():
                 raise ActionError(
                     f"the baseline holds known-good text for {name} but there "
@@ -195,7 +226,7 @@ class PromptRollback:
 
     def _write(self, texts: dict[str, str]) -> None:
         for name, text in texts.items():
-            path = resolve(self.prompts_dir, name)
+            path = resolve(self.prompts_dir, name, self.pattern)
             # Written in place rather than atomically by rename: the target
             # reads this directory through a bind mount, where a rename is not
             # guaranteed to be visible as one operation. A torn read would be a
@@ -363,6 +394,7 @@ def build_rollback_for_prompt_regression(
         incident_id=incident_id,
         prompts_dir=Path(str(directory)),
         target_prompts=files,
+        pattern=str(known_good.get("pattern") or DEFAULT_PATTERN),
     )
     action.prepare(client)
     return action

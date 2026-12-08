@@ -126,6 +126,23 @@ Decision 4, all four parts. Each default leaves `simple-rag` as it was.
   - `revert` and `status` are unchanged, so cleanup always works.
   - Tests: `tests/test_target_faults.py`.
 
+**Amendment (2026-12-08), approved by the owner: decision 4 gains (e).**
+- **(e) Prompt files by declared glob.** The manifest takes `prompt_files`, a glob relative to
+  `versioned_paths.prompts`. The default is `*.txt`, `simple-rag`'s layout.
+  - **Why:** Fabric keeps each prompt as `<pattern>/system.md`. Baseline capture and
+    `rollback_prompt` handled only flat `*.txt` names, so F07 could not be measured on it.
+  - **It touches `executor/`,** which `AGENTS.md` requires asking about. The owner approved it.
+  - **With the default,** `rollback_prompt`'s path guard is the old one, unchanged: a bare
+    `.txt` filename only.
+  - **With a declared glob:**
+    - The manifest refuses `..`, `**`, absolute paths, backslashes, drive letters and a
+      wildcard extension.
+    - The rollback accepts only a name that matches the glob component by component.
+    - The name must still resolve to the same path once symlinks are followed.
+  - **Baseline capture** names files by their path under the directory. It refuses a file
+    that resolves outside it, which is stricter than before for every target.
+  - Tests: `tests/test_prompt_files_pattern.py`.
+
 **Still to do before decision 6 holds:** after the running bench, rebuild the `api` and do
 the 5-class smoke run on `simple-rag`.
 

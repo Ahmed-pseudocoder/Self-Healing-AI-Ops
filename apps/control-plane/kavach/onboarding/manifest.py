@@ -235,6 +235,26 @@ class Manifest(BaseModel):
     # manifest need not change. A class not listed is never claimed on this
     # target and its injector refuses.
     faults: list[str] | None = None
+    # ADR 0035 4(e): which files under `versioned_paths.prompts` are prompts,
+    # as a relative glob. The default is simple-rag's flat `*.txt`. Fabric keeps
+    # a pattern as `<name>/system.md`. Validated here, so every reader (baseline
+    # capture, rollback_prompt) gets a pattern that cannot leave the directory.
+    prompt_files: str = "*.txt"
+
+    @field_validator("prompt_files")
+    @classmethod
+    def prompt_files_stay_inside(cls, v: str) -> str:
+        parts = v.split("/")
+        if (not v or "\\" in v or v.startswith("/") or ":" in v or "**" in v
+                or any(p in ("", ".", "..") for p in parts)):
+            raise ValueError(f"prompt_files must be a relative glob inside the "
+                             f"prompts directory, without '..' or '**': {v!r}")
+        last = parts[-1]
+        suffix = last.rsplit(".", 1)[-1] if "." in last else ""
+        if not suffix or any(c in suffix for c in "*?[]"):
+            raise ValueError(f"prompt_files must end in a fixed file "
+                             f"extension such as .txt or .md: {v!r}")
+        return v
 
     @field_validator("faults")
     @classmethod

@@ -226,6 +226,7 @@ SNAPSHOT_METRICS = {
 
 def _capture_prompts(
     target: Path, declared_dir: str, reported_digests: dict[str, Any],
+    pattern: str = "*.txt",
 ) -> tuple[dict[str, str], list[str]]:
     """Read the prompt files and check them against the target's own digests.
 
@@ -241,29 +242,36 @@ def _capture_prompts(
     if not d.is_dir():
         return contents, [f"prompt directory not found: {d}"]
 
-    for path in sorted(d.glob("*.txt")):
-        seen.add(path.name)
+    # `pattern` is the manifest's `prompt_files`, validated there (ADR 0035
+    # 4(e)). A name is the path relative to `d`; for "*.txt" that is the bare
+    # filename, exactly as before.
+    for path in sorted(d.glob(pattern)):
+        if not path.resolve().is_relative_to(d):
+            problems.append(f"prompt {path} resolves outside {d}; not captured")
+            continue
+        name = path.relative_to(d).as_posix()
+        seen.add(name)
         try:
             raw = path.read_bytes()
         except OSError as exc:
-            problems.append(f"could not read prompt {path.name}: {exc}")
+            problems.append(f"could not read prompt {name}: {exc}")
             continue
         digest = hashlib.sha256(raw).hexdigest()[:12]
-        reported = reported_digests.get(path.name)
+        reported = reported_digests.get(name)
         if reported is None:
             problems.append(
-                f"prompt {path.name} is on disk but the target does not report "
+                f"prompt {name} is on disk but the target does not report "
                 f"it; the running container is reading a different directory"
             )
             continue
         if reported != digest:
             problems.append(
-                f"prompt {path.name} on disk hashes to {digest} but the target "
+                f"prompt {name} on disk hashes to {digest} but the target "
                 f"reports {reported}; not captured, because a known-good the "
                 f"target never served cannot be rolled back to"
             )
             continue
-        contents[path.name] = raw.decode("utf-8")
+        contents[name] = raw.decode("utf-8")
 
     for name in sorted(set(reported_digests) - seen):
         problems.append(
@@ -321,6 +329,7 @@ def capture(
     bl.prompt_contents, prompt_problems = _capture_prompts(
         target, manifest.versioned_paths.get("prompts", "./prompts"),
         (bl.prompt_version.get("files") or {}),
+        manifest.prompt_files,
     )
     bl.problems.extend(prompt_problems)
 
