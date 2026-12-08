@@ -34,6 +34,10 @@ export type DecisionOutcome =
       attempted: "approve" | "reject";
       detail: string;
       awaitingStill?: boolean | null;
+      // performance.now() when the status READ behind this began. The
+      // dashboard drops a reply whose read started before one it has already
+      // applied for the same incident, so a slow reply cannot undo a newer one.
+      readStartedAt?: number;
     };
 
 function toneFor(outcome: DecisionOutcome): {

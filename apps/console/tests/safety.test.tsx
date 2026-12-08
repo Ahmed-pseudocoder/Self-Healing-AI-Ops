@@ -1574,6 +1574,7 @@ describe("approval panel", () => {
         attempted: "approve",
         detail: expect.stringMatching(/executable plan is unavailable/i),
         awaitingStill: false,
+        readStartedAt: expect.any(Number),
       },
     ]);
     expect(panelOutcomes).not.toContainEqual(expect.objectContaining({ kind: "reconciled" }));
@@ -1982,6 +1983,7 @@ describe("approval panel", () => {
         attempted: "approve",
         detail: expect.stringMatching(/executable plan is unavailable/i),
         awaitingStill: false,
+        readStartedAt: expect.any(Number),
       },
     ]);
     expect(screen.getByRole("button", { name: "Approve repair" })).toBeDisabled();
@@ -2048,6 +2050,7 @@ describe("approval panel", () => {
         attempted: "approve",
         detail: expect.stringMatching(/already in flight/i),
         awaitingStill: null,
+        readStartedAt: expect.any(Number),
       },
     ]);
   });
@@ -2285,6 +2288,124 @@ describe("approval panel", () => {
     await waitFor(() =>
       expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
     );
+  });
+
+  it("drops a slow dashboard status reply older than a newer panel check, so it cannot re-lock the panel", async () => {
+    const user = userEvent.setup();
+    const awaitingA: Incident = { ...fx.awaitingIncident, incident_id: "INC-110233" };
+    const missingPlanA: Incident = { ...awaitingA, awaiting_approval: false };
+    const awaitingB: Incident = {
+      ...fx.awaitingIncident,
+      incident_id: "INC-220400",
+      planned_action: "switch_llm_endpoint",
+      action: { ...fx.awaitingIncident.action!, incident_id: "INC-220400", action: "switch_llm_endpoint" },
+    };
+    const rows: IncidentSummary[] = [
+      {
+        incident_id: "INC-110233",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: awaitingA.detected_at,
+        resolved_at: "",
+        fault_class: "F06",
+        fault_name: "retrieval_collapse",
+        service: "backend",
+        diagnosed_by: "llm_rca",
+        outcome: awaitingA.outcome,
+      },
+      {
+        incident_id: "INC-220400",
+        project: "simple-rag",
+        status: "AWAITING_APPROVAL",
+        detected_at: "2026-10-16T12:04:00+00:00",
+        resolved_at: "",
+        fault_class: "F01",
+        fault_name: "endpoint_outage",
+        service: "backend",
+        diagnosed_by: "deterministic",
+        outcome: awaitingB.outcome,
+      },
+    ];
+
+    let checkMode: "available" | "missing" | "slow-missing" = "available";
+    let releaseSlow: () => void = () => {};
+    GET.mockImplementation((path: string, init?: { params?: { path?: { incident_id?: string } } }) => {
+      if (path === "/v1/system") return Promise.resolve({ data: fx.system, error: undefined });
+      if (path === "/v1/mode") return Promise.resolve({ data: fx.modeState, error: undefined });
+      if (path === "/v1/metrics") return Promise.resolve({ data: fx.metrics, error: undefined });
+      if (path === "/v1/auto-check") {
+        return Promise.resolve({
+          data: { enabled: false, every_s: 300, next_at: null, last_at: null, last_result: "" },
+          error: undefined,
+        });
+      }
+      if (path === "/v1/incidents") return Promise.resolve({ data: rows, error: undefined });
+      if (path === "/v1/incidents/{incident_id}") {
+        if (init?.params?.path?.incident_id === "INC-220400") {
+          return Promise.resolve({ data: awaitingB, error: undefined });
+        }
+        if (checkMode === "missing") return Promise.resolve({ data: missingPlanA, error: undefined });
+        if (checkMode === "slow-missing") {
+          checkMode = "available"; // only the one dashboard read is slow
+          return new Promise((resolve) => {
+            releaseSlow = () => resolve({ data: missingPlanA, error: undefined });
+          });
+        }
+        return Promise.resolve({ data: awaitingA, error: undefined });
+      }
+      if (path === "/v1/incidents/{incident_id}/events") {
+        return Promise.resolve({ data: [], error: undefined });
+      }
+      return Promise.resolve({ data: undefined, error: undefined });
+    });
+    // The approval's response is lost, so the dashboard holds an "uncertain"
+    // notice with its own Check status button.
+    POST.mockReset().mockRejectedValueOnce(new TypeError("network reset"));
+
+    render(<OperationsPage />);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText(/^rollback_config:/);
+    const plan = within(inspector).getByLabelText(/Proposed plan/);
+    makeScrollable(plan, true);
+    fireEvent.scroll(plan);
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Approve repair" })).toBeEnabled(),
+    );
+    checkMode = "missing";
+    await user.click(within(inspector).getByRole("button", { name: "Approve repair" }));
+    await user.click(within(inspector).getByRole("button", { name: "Confirm approval" }));
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Reject" })).toBeDisabled(),
+    );
+    // Away and back: the panel remounts and the dashboard now shows its own
+    // notice for A beside it, so both checks are on screen at once.
+    const stream = screen.getByRole("heading", { name: "Incidents" }).closest("section")!;
+    await user.click(within(stream).getByRole("button", { name: /INC-220400/ }));
+    await within(inspector).findByText(/^switch_llm_endpoint:/);
+    checkMode = "available"; // the row reads awaiting again, so the panel mounts
+    await user.click(within(stream).getByRole("button", { name: /INC-110233/ }));
+    await within(inspector).findByText(/^rollback_config:/);
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Reject" })).toBeDisabled(),
+    );
+
+    // The dashboard's check starts first and stalls...
+    checkMode = "slow-missing";
+    await user.click(
+      await within(inspector).findByRole("button", { name: "Check status for INC-110233" }),
+    );
+    // ...then the panel's own check starts later and confirms the plan is back.
+    checkMode = "available";
+    await user.click(within(inspector).getByRole("button", { name: "Check status" }));
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Reject" })).toBeEnabled(),
+    );
+
+    // The stale dashboard reply arrives last. It must not re-lock the panel.
+    await act(async () => {
+      releaseSlow();
+    });
+    expect(within(inspector).getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
   it("keeps enabled button state and click handlers aligned across planUnavailable updates in StrictMode", async () => {

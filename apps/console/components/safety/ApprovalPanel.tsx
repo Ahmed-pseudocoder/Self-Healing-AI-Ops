@@ -222,6 +222,7 @@ export function ApprovalPanel({
   ): Promise<ReconcileResult> => {
     const isStaleAttempt = (): boolean =>
       attemptId !== attemptSeqRef.current || isResolved();
+    const readStartedAt = performance.now();
     try {
       const { data, error } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: targetId } },
@@ -259,6 +260,7 @@ export function ApprovalPanel({
             attempted,
             detail: missingMsg,
             awaitingStill: false,
+            readStartedAt,
           });
           return "missing_plan";
         }
@@ -274,6 +276,7 @@ export function ApprovalPanel({
           attempted,
           detail: pendingMsg,
           awaitingStill: true,
+          readStartedAt,
         });
         return "still_awaiting";
       }
@@ -295,6 +298,7 @@ export function ApprovalPanel({
       attempted,
       detail: unreachableMsg,
       awaitingStill: null,
+      readStartedAt,
     });
     return "unreachable";
   };

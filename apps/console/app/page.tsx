@@ -105,6 +105,7 @@ export default function OperationsPage() {
   const [decisionNotices, setDecisionNotices] = useState<StoredDecisionNotice[]>([]);
   const [unavailablePlans, setUnavailablePlans] = useState<Record<string, boolean>>({});
   const terminalOutcomeIdsRef = useRef<Set<string>>(new Set());
+  const latestReadRef = useRef<Record<string, number>>({});
   const [activeToast, setActiveToast] = useState<DecisionToastNotice | null>(null);
   const [focusNoticeId, setFocusNoticeId] = useState("");
   const [checkingNoticeId, setCheckingNoticeId] = useState("");
@@ -349,6 +350,15 @@ export default function OperationsPage() {
     if (alreadyTerminal && (!isTerminal || fromStatusCheck)) {
       return;
     }
+    // A status reply from a read older than one already applied is stale:
+    // without this a slow dashboard check re-locked a panel a newer check
+    // had just confirmed (CodeRabbit, PR #4). Terminal outcomes are final and
+    // carry no read time.
+    if ("readStartedAt" in outcome && outcome.readStartedAt !== undefined) {
+      const latest = latestReadRef.current[outcome.incidentId] ?? -Infinity;
+      if (outcome.readStartedAt < latest) return;
+      latestReadRef.current[outcome.incidentId] = outcome.readStartedAt;
+    }
     if (isTerminal) {
       terminalOutcomeIdsRef.current.add(outcome.incidentId);
     }
@@ -419,6 +429,7 @@ export default function OperationsPage() {
   const checkOutcomeStatus = async (incidentId: string): Promise<void> => {
     if (checkingNoticeId) return;
     setCheckingNoticeId(incidentId);
+    const readStartedAt = performance.now();
     try {
       const { data, error: err } = await api.GET("/v1/incidents/{incident_id}", {
         params: { path: { incident_id: incidentId } },
@@ -453,6 +464,7 @@ export default function OperationsPage() {
               attempted: "approve",
               detail: `${incidentId} is still recorded as awaiting approval, but its parked executable plan is unavailable. Use control-plane recovery without replaying the write; you can re-check status read-only.`,
               awaitingStill: false,
+              readStartedAt,
             },
             undefined,
             true,
@@ -466,6 +478,7 @@ export default function OperationsPage() {
               attempted: "approve",
               detail: `Read-only check confirms ${incidentId} is still awaiting approval.`,
               awaitingStill: true,
+              readStartedAt,
             },
             undefined,
             true,
@@ -486,6 +499,7 @@ export default function OperationsPage() {
         attempted: "approve",
         detail: `Cannot reach the Kavach control plane to confirm ${incidentId}'s status. Check again before retrying.`,
         awaitingStill: null,
+        readStartedAt,
       },
       undefined,
       true,
