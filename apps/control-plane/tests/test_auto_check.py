@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -142,6 +143,8 @@ async def test_the_timeline_says_who_started_the_run(
     monkeypatch.setattr(runner, "repair_values", lambda: {})
     monkeypatch.setattr(runner, "fast_set_path", lambda: tmp_path / "unused.yaml")
     monkeypatch.setattr(runner, "policy", lambda: ProjectPolicy(name="p", compose_project="c"))
+    monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
+        faults=None, evidence=None, slo=[]))  # no target repo in CI
 
     inc = await runner.start(use_rca=False, started_by="automatic check")
     for _ in range(500):

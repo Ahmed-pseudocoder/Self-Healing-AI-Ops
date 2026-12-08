@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -437,8 +438,14 @@ def test_fast_set_resolves_in_both_layouts(tmp_path: Path) -> None:
     assert fast.resolve_set(declared, tmp_path / "nowhere") is None
 
 
-def test_runner_reports_a_missing_fast_set_clearly(tmp_path: Path) -> None:
+def test_runner_reports_a_missing_fast_set_clearly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     runner = LoopRunner(Settings(kavach_root=str(tmp_path)))
+    # The declared set exists in the manifest; the FILE is what is missing.
+    monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
+        verification=SimpleNamespace(fast=SimpleNamespace(
+            set="kavach/verification/fast_set.yaml"))))
     with pytest.raises(FileNotFoundError, match="KAVACH_ROOT"):
         runner.fast_set_path()
 

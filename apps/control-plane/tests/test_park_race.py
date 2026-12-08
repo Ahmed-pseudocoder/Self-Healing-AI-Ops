@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -35,6 +36,8 @@ def stub(runner: LoopRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(runner, "repair_values", lambda: {})
     monkeypatch.setattr(runner, "fast_set_path", lambda: tmp_path / "unused.yaml")
     monkeypatch.setattr(runner, "policy", lambda: ProjectPolicy(name="p", compose_project="c"))
+    monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
+        faults=None, evidence=None, slo=[]))  # no target repo in CI
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,7 @@ tests needed Postgres they would be testing the wrong thing.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -304,6 +305,8 @@ async def test_a_parked_run_records_the_plan_it_parked(
     monkeypatch.setattr(runner, "fast_set_path", lambda: tmp_path / "unused.yaml")
     monkeypatch.setattr(runner, "policy",
                         lambda: ProjectPolicy(name="p", compose_project="c"))
+    monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
+        faults=None, evidence=None, slo=[]))  # no target repo in CI
 
     inc = await runner.start(use_rca=False)
     for _ in range(500):
