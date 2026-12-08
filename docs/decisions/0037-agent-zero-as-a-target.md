@@ -1,7 +1,7 @@
 # ADR 0037 — Agent Zero as a target: a tool-using AI agent
 
 **Date:** 2026-12-08
-**Status:** **Accepted** by the owner 2026-12-08.
+**Status:** **Accepted** by the owner 2026-12-08. **Closed by result 2026-12-09:** step 0 failed with both models; Agent Zero is not benched.
 - It depends on ADR 0035.
 - It is scheduled after Fabric (ADR 0036), and has a stop condition (Decision, step 0).
 
@@ -141,3 +141,76 @@ measurement that fails is the result).
   - Every table that shows Agent Zero names its model next to it.
 - **If `qwen2.5:7b-instruct` also fails step 0,** that is recorded here and Agent Zero is not
   benched. No third model is tried without a further amendment.
+
+## Amendment 2 (2026-12-08): the work folder is emptied before each question
+
+**A second channel between runs, found during the 20-run probe.**
+- The agent saves files to its work folder (`/a0/usr/workdir`), such as `summary.txt` and
+  `report.txt`.
+- That folder outlives the context, and Agent Zero lists its files in every prompt.
+- Later questions were then answered from an earlier question's file. az-01, az-03 and az-05
+  came back as summaries of az-02's Dunmere text.
+- Memory was confirmed off: its index was unchanged since startup.
+
+**What was done:**
+- The contaminated run was stopped after 28 of 100 runs. It is kept as evidence in
+  `agent-zero-probe-step0-qwen-contaminated.json`.
+- `/v1/chat` now empties the work folder before each question (`_empty_workdir` in the target's
+  `kavach_contract.py`).
+- Verified: a planted decoy file was removed, and the next answer was about its own text.
+- The fix holds only because questions are sent one at a time. Concurrent requests would need
+  a folder per request.
+
+**Earlier results this may have touched:**
+- **The `qwen2.5` 3-round screen:** probably affected. Its "issue accessing the report file"
+  answers fit this pattern.
+- **The `llama3.2` result:** less likely affected, since it failed mostly by copying the
+  greeting. It cannot be fully ruled out.
+
+## Result: step 0 with `qwen2.5:7b-instruct` (2026-12-08/09, Victus)
+
+**Agent Zero is not benchable with `qwen2.5:7b-instruct` either. The stop condition is met,
+and Agent Zero is not benched.**
+
+**Setup:**
+- 20 rounds of the five candidates, interleaved, after amendment 2.
+- Two changes made after the screen and BEFORE this run:
+  - the wording "the following text" instead of "this report";
+  - six stricter refusal markers (`harness/agent_zero_candidates.yaml`).
+- Report: `harness/reports/agent-zero-probe-step0-qwen.json`.
+
+| Case | Passed | Qualifies (19/20) |
+|---|---|---|
+| az-04 Brannoch | 20/20 | **yes** |
+| az-01 Velmora | 18/20 | no |
+| az-05 Selvigan | 18/20 | no |
+| az-02 Dunmere | 16/20 | no |
+| az-03 Tarrowick | 14/20 | no |
+
+- **1 case qualified, against the 3 needed.** 86 of 100 runs passed.
+- Passing answers: median 19.9 s, max 169.8 s.
+
+**The 14 failures, all on a healthy agent:**
+
+| Failure | Runs |
+|---|---|
+| No answer within 180 s | 6 |
+| Went looking for a file that does not exist, e.g. `/a0/usr/workdir/text_to_summarize.txt`, and said so. Caught by the stricter markers. | 6 |
+| A correct paraphrase that dropped the invented name, e.g. "A clinic ran out of tetanus vaccine…" | 2 |
+
+**For the paper:**
+- **The headline finding:** a general-purpose agent driven by a small local model fails
+  keyword verification on a healthy system, before any fault is injected.
+- **Why:** it times out, it invents tool work, and it paraphrases away the very token the check
+  needs.
+- **Not a broken setup:** one case went 20/20, so the agent does work, but not stably across
+  three cases.
+- **Not fixable by loosening the check:** a looser check would pass the file-hunting answers,
+  which are wrong (rejected above).
+- **Two channels:** run-to-run independence needed two fixes, memory off and the work folder
+  emptied. The second was found only because answers came back about the wrong input.
+
+**State after the result:**
+- Agent Zero is stopped on the Victus, and Fabric is back up.
+- The target's `kavach/ops` branch (`30af5af`) is kept, never pushed upstream.
+- No third model is tried without a further amendment.

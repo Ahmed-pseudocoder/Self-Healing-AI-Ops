@@ -1,0 +1,330 @@
+{
+  "at": "2026-12-08T18:32:53+00:00",
+  "target": "http://127.0.0.1:8000",
+  "runs_per_case": 20,
+  "pass_bar": 19,
+  "summary": {
+    "az-01": {
+      "keyword": "Velmora",
+      "runs": 6,
+      "passed": 1,
+      "qualifies": false,
+      "mean_s": 53.3,
+      "max_s": 180.1
+    },
+    "az-02": {
+      "keyword": "Dunmere",
+      "runs": 6,
+      "passed": 6,
+      "qualifies": false,
+      "mean_s": 17.6,
+      "max_s": 40.4
+    },
+    "az-03": {
+      "keyword": "Tarrowick",
+      "runs": 6,
+      "passed": 5,
+      "qualifies": false,
+      "mean_s": 31.2,
+      "max_s": 45.6
+    },
+    "az-04": {
+      "keyword": "Brannoch",
+      "runs": 5,
+      "passed": 4,
+      "qualifies": false,
+      "mean_s": 47.3,
+      "max_s": 180.1
+    },
+    "az-05": {
+      "keyword": "Selvigan",
+      "runs": 5,
+      "passed": 3,
+      "qualifies": false,
+      "mean_s": 45.7,
+      "max_s": 180.1
+    }
+  },
+  "rows": [
+    {
+      "round": 1,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 39.8,
+      "answer": "The Dunmere grain silo in Oskar Valley experienced a loss of 40 tonnes of wheat due to moisture after a roof vent seal cracked during heavy rain. To prevent future issues, the farm cooperative replaced the seal, dried the remaining stock, and installed humidity alarms in all four silos."
+    },
+    {
+      "round": 1,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 18.7,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked during heavy rain. The farm cooperative then replaced the seal, dried the remaining stock, and installed a humidity alarm in all four silos to prevent future issues."
+    },
+    {
+      "round": 1,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 27.6,
+      "answer": "The Tarrowick community clinic ran out of tetanus vaccine for three days in August because a delivery was sent to the wrong district. Staff borrowed 60 doses from a neighboring clinic, and the supplier now confirms every delivery address by phone. Summary: The clinic faced a shortage of tetanus vaccine due to a delivery error, but managed the situation by borrowing doses from another clinic, and t"
+    },
+    {
+      "round": 1,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 18.5,
+      "answer": "During a heatwave, the Brannoch tram depot had to suspend two night routes due to a signalling cabinet overheating. Technicians quickly installed a second cooling fan and a temperature sensor, ensuring the routes returned to their normal schedule."
+    },
+    {
+      "round": 1,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 15.9,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to a dust jammed motor, which was cleaned and sealed. After repairs, the survey resumed with two extra nights to recover lost time."
+    },
+    {
+      "round": 2,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.4,
+      "answer": "The Velmora ferry terminal on Hask Bay closed for maintenance due to a mooring winch failure during a storm and resumed operations with a reduced timetable on May 21st. Engineers installed a new hydraulic winch to address the issue."
+    },
+    {
+      "round": 2,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 14.4,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture due to a cracked roof vent seal. The farm cooperative has since replaced the seal, dried the remaining stock, and added humidity alarms to all silos."
+    },
+    {
+      "round": 2,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 41.2,
+      "answer": "The Tarrowick community clinic faced a shortage of tetanus vaccine for three days in August due to a delivery error. To address the issue, staff borrowed 60 doses from a neighboring clinic, and now the supplier confirms delivery addresses by phone."
+    },
+    {
+      "round": 2,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.7,
+      "answer": "During a heatwave, the Brannoch tram depot suspended two night routes for a week due to a signalling cabinet overheating. After technicians installed a cooling fan and a temperature sensor, both routes resumed their normal schedule."
+    },
+    {
+      "round": 2,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 3,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 3,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 17.0,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked during heavy rain. In response, the farm cooperative replaced the seal, dried the remaining stock, and installed humidity alarms in all four silos."
+    },
+    {
+      "round": 3,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.2,
+      "answer": "The Tarrowick community clinic temporarily ran out of tetanus vaccine when a delivery was mistakenly sent to another district, necessitating the borrowing of 60 doses from a nearby clinic; to prevent future issues, the supplier now verifies every delivery address by phone."
+    },
+    {
+      "round": 3,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 18.0,
+      "answer": "The Brannoch tram depot suspended night routes due to a signalling cabinet overheating during a heatwave. After technicians installed a second cooling fan and a temperature sensor, the routes resumed their normal schedule."
+    },
+    {
+      "round": 3,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.9,
+      "answer": "The Selvigan observatory temporarily halted its comet survey for eleven nights due to a dust obstruction in the dome's motor. After cleaning and sealing, the survey resumed with an additional two nights to catch up on lost time."
+    },
+    {
+      "round": 4,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 24.9,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture due to a cracked roof vent seal during heavy rain. In response, the farm cooperative replaced the seal, dried the remaining stock, and installed humidity alarms in all four silos."
+    },
+    {
+      "round": 4,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.2,
+      "answer": "The Dunmere grain silo lost 40 tonnes of wheat due to a roof vent seal crack during heavy rain. The farm cooperative fixed the seal, dried the remaining stock, and added humidity alarms to all silos."
+    },
+    {
+      "round": 4,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 45.6,
+      "answer": "The Tarrowick community clinic experienced a shortage of tetanus vaccine due to a delivery error. They borrowed doses from a neighboring clinic and now confirm delivery addresses by phone."
+    },
+    {
+      "round": 4,
+      "id": "az-04",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 4,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.9,
+      "answer": "After dust jammed the dome's rotation motor, the Selvigan observatory paused its comet survey for eleven nights. Volunteers cleaned the gearing and fitted a brush seal, allowing the survey to resume with two extra nights to recover lost time."
+    },
+    {
+      "round": 5,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 25.1,
+      "answer": "A roof vent seal crack at the Dunmere grain silo in Oskar Valley led to a loss of 40 tonnes of wheat due to moisture. The farm cooperative addressed the issue by replacing the seal, drying the remaining stock, and adding humidity alarms to all silos."
+    },
+    {
+      "round": 5,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 40.4,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture due to a cracked roof vent seal. The farm cooperative repaired the seal, dried the remaining stock, and installed a humidity alarm in all silos."
+    },
+    {
+      "round": 5,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 29.2,
+      "answer": "The Tarrowick community clinic ran out of tetanus vaccine for three days in August due to a delivery mistake. The staff borrowed doses from a neighboring clinic, and the supplier now verifies addresses by phone."
+    },
+    {
+      "round": 5,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 15.1,
+      "answer": "The Brannoch tram depot suspended two night routes for a week due to a signalling cabinet overheating during a heatwave. After installing a second cooling fan and a temperature sensor, both routes returned to their normal schedule."
+    },
+    {
+      "round": 5,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 22.7,
+      "answer": "The Dunmere grain silo in Oskar Valley experienced a loss of 40 tonnes of wheat due to moisture from a cracked roof vent seal during heavy rain. To prevent future issues, the farm cooperative replaced the seal, dried the remaining stock, and installed humidity alarms in all four silos."
+    },
+    {
+      "round": 6,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 45.4,
+      "answer": "Here is the summary of the text in two sentences:\n\n1. The Dunmere grain silo in Oskar Valley experienced a loss of 40 tonnes of wheat due to moisture after a roof vent seal cracked during heavy rain.\n2. In response, the farm cooperative replaced the seal, dried the remaining stock, and installed humidity alarms in all four silos."
+    },
+    {
+      "round": 6,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 10.8,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat due to moisture from a cracked roof vent seal during heavy rain. To prevent future issues, the farm cooperative replaced the seal, dried the stock, and installed humidity alarms in all silos."
+    },
+    {
+      "round": 6,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 31.4,
+      "answer": "The Dunmere grain silo in Oskar Valley experienced a loss of 40 tonnes of wheat due to moisture from a cracked roof vent seal during heavy rain. The farm cooperative responded by replacing the seal, drying the remaining stock, and installing humidity alarms in all four silos."
+    }
+  ]
+}
