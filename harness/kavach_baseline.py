@@ -281,21 +281,36 @@ def drain(client: TargetClient, max_rounds: int = 40) -> tuple[bool, float]:
     return False, round(time.time() - t0, 1)
 
 
-def warm_up_f01(client: TargetClient, max_rounds: int = 6) -> float:
+def warm_up_f01(client: TargetClient, max_rounds: int = 6,
+                min_window_s: float = 150.0) -> float:
     """F01 reads a two-minute error ratio, so it needs load too.
 
     The first version warmed up F06 only, so F01 was measured before its own
     signal existed: at 15s the error ratio had not crossed, F06 claimed on the
     collapsed grounding an outage also produces, and the run recorded F06 for
     an F01 fault.
+
+    Rounds alone were not enough on a target that refuses instantly (Fabric,
+    2026-12-08): six rounds took seconds, the healthy calls from just before
+    injection were still inside the 2m window, and the ratio sat at 31-41%.
+    So after `max_rounds` it keeps going, a round every 5 s, until the window
+    has held only fault-time traffic (`min_window_s`, 2m + one scrape). The
+    first `max_rounds` rounds are unchanged, so a target that crosses there
+    (simple-rag) is timed exactly as before. The detector's 0.50 is untouched;
+    the time spent here counts against MTTD.
     """
     t0 = time.time()
-    for _ in range(max_rounds):
+    rounds = 0
+    while True:
         fast.run(client, FAST_SET, check_health=False)
+        rounds += 1
         v = promql(ERROR_RATIO)
         if v is not None and v >= 0.50:
             return round(time.time() - t0, 1)
-    return round(time.time() - t0, 1)
+        if rounds >= max_rounds:
+            if time.time() - t0 >= min_window_s:
+                return round(time.time() - t0, 1)
+            time.sleep(5)
 
 
 def warm_up_f02(client: TargetClient, max_rounds: int = 6) -> float:
