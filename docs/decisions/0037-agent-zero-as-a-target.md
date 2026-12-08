@@ -95,3 +95,49 @@ measurement that fails is the result).
   verification unreliable, which is itself a finding about verifying AI agents.
 - **The heaviest target:** a multi-GB image, slow on a CPU-bound laptop. Its benches run with no
   other target up.
+
+## Result: step 0 with `llama3.2` (2026-12-08, Victus)
+
+**Agent Zero is not benchable with `llama3.2`. The stop condition is met.**
+
+- **Setup:**
+  - additions 2, 4, 5 and 6 only, on the target's `kavach/ops` branch at `744d881`;
+  - `llama3.2` through Toxiproxy's primary listener;
+  - `num_ctx` 16384.
+- **The prompt was not cut off.** Ollama loaded a 16,384-token context, Agent Zero's prompts were
+  9–11k tokens, and Ollama logged `truncated = 0` on every call.
+- **Probe:** `harness/probe_fast_cases.py`, 3 rounds of 5 candidate cases
+  (`harness/agent_zero_candidates.yaml`), scored by the fast set's own rule. Report:
+  `harness/reports/agent-zero-probe-step0-llama3.2.json`.
+- **1 of 15 runs passed.** Only az-01 passed, once. The failures:
+
+  | Failure | Runs |
+  |---|---|
+  | The canned greeting ("Hello! I'm Agent Zero…") instead of the task | 9 |
+  | Echoed a block of its own system prompt | 1 |
+  | Agent Zero stopped after 5 badly formatted replies | 2 |
+  | No answer within 180 s | 2 |
+
+- **Every case failed at least 2 of 3 runs,** so none can reach 19/20 over 20 runs.
+- **Reading:** the question reaches the agent, since one run answered it. Most of the time the
+  3B model copies the greeting example in Agent Zero's ~10k-token instructions instead of acting.
+  The limit is the model, not the setup.
+- **For the paper:** this is a finding in its own right. A 3B local model cannot reliably drive a
+  general-purpose agent framework, so keyword verification of such an agent fails at the
+  healthy baseline, before any fault exists.
+
+## Amendment 1 (2026-12-08): probe `qwen2.5:7b-instruct`
+
+**Decided by the owner on 2026-12-08,** after the result above.
+
+- **The change:** step 0 is repeated with `qwen2.5:7b-instruct`. It was already on the Victus,
+  so nothing is downloaded. Everything else is unchanged:
+  - the same five candidates;
+  - the same 19/20 bar;
+  - the same additions, with only the preset's model name changed.
+- **The cost, stated:** if Agent Zero qualifies, it is benched on a different model from
+  `simple-rag` and Fabric (`llama3.2`).
+  - Its numbers compare Kavach across application kinds, not across models.
+  - Every table that shows Agent Zero names its model next to it.
+- **If `qwen2.5:7b-instruct` also fails step 0,** that is recorded here and Agent Zero is not
+  benched. No third model is tried without a further amendment.
