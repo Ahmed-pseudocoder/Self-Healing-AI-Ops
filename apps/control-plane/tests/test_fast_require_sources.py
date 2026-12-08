@@ -71,3 +71,17 @@ def test_opt_out_still_fails_on_refusal_and_missing_keyword(tmp_path: Path) -> N
     p = _set(tmp_path, require_sources=False)
     assert not _run(p, "I don't know, maybe 42.").passed
     assert not _run(p, "It is 41.").passed
+
+
+def test_baseline_applies_the_same_rule() -> None:
+    """Onboarding's own pass rule must match `fast.py`, or a target with no
+    retrieval can be verified but never baselined (found on Fabric, 2026-12-08)."""
+    from kavach.onboarding.baseline import CaseMeasurement
+
+    def case(sources: bool, require: bool) -> CaseMeasurement:
+        return CaseMeasurement("c", "q", "kw", True, True, sources, 1.0, require)
+
+    assert case(sources=False, require=False).passed
+    assert not case(sources=False, require=True).passed
+    assert case(sources=True, require=True).passed
+    assert not CaseMeasurement("c", "q", "kw", True, True, False, 1.0).passed

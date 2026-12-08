@@ -53,10 +53,15 @@ class CaseMeasurement:
     non_refusal: bool
     sources_block: bool
     latency_s: float
+    # ADR 0035 4(a), the same rule as `verification/fast.py`: a case that
+    # declares `require_sources: false` (a target with no retrieval) passes
+    # without a sources block. Default True, so simple-rag is unchanged.
+    require_sources: bool = True
 
     @property
     def passed(self) -> bool:
-        return self.keyword_present and self.non_refusal and self.sources_block
+        grounded = self.sources_block or not self.require_sources
+        return self.keyword_present and self.non_refusal and grounded
 
 
 @dataclass
@@ -355,7 +360,8 @@ def capture(
         except Exception as exc:
             bl.problems.append(f"{case['id']}: request failed: {exc}")
             bl.cases.append(CaseMeasurement(
-                case["id"], q, kw, False, False, False, time.perf_counter() - t0))
+                case["id"], q, kw, False, False, False, time.perf_counter() - t0,
+                bool(case.get("require_sources", True))))
             continue
         low = answer.lower()
         bl.cases.append(CaseMeasurement(
@@ -364,6 +370,7 @@ def capture(
             non_refusal=not any(m in low for m in REFUSAL_MARKERS),
             sources_block=SOURCES_MARKER in low,
             latency_s=time.perf_counter() - t0,
+            require_sources=bool(case.get("require_sources", True)),
         ))
     bl.fast_set_total_s = time.perf_counter() - set_started
     if bl.cases:
