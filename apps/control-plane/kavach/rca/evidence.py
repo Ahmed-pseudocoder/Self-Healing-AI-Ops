@@ -315,6 +315,7 @@ def collect(
     baseline_settings: dict[str, Any] | None = None,
     baseline_config_hash: str = "",
     baseline_prompt_files: dict[str, Any] | None = None,
+    prompts_restorable: bool | None = None,
     project: str = "",
     spec: EvidenceContract | None = None,
     declared_services: list[str] | None = None,
@@ -343,7 +344,11 @@ def collect(
         collected_at=datetime.now(UTC).isoformat(timespec="seconds"),
         declared_corpus_chunks=declared_corpus_chunks,
         known_good={"settings": bool(baseline_settings),
-                    "prompts": bool(baseline_prompt_files),
+                    # Check 9 asks "can this be rolled back?", which needs the
+                    # captured text, not just its digests. None: callers that
+                    # do not say keep the old meaning.
+                    "prompts": (bool(baseline_prompt_files) if prompts_restorable is None
+                                else prompts_restorable),
                     "rerank": baseline_rerank_threshold is not None},
     )
     # `spec` is the target's declared frame (ADR 0038). None is simple-rag's,

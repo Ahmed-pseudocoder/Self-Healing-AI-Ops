@@ -341,7 +341,13 @@ class LoopRunner:
             incident_id = str(record.get("incident_id") or "")
             # Only at startup is "this process holds nothing" guaranteed. A
             # store that connects late may meet a run or a plan of our own.
-            if incident_id in self._awaiting or incident_id == self._running:
+            # Anything this process holds in memory is newer than the store.
+            # Without that check a late store connect could overwrite a run
+            # that finished meanwhile as "never saved".
+            with self._lock:
+                ours = (incident_id in self._awaiting or incident_id == self._running
+                        or incident_id in self._incidents)
+            if ours:
                 continue
             since = _when(record.get("detected_at"))
             # IDs are INC-HHMMSS and repeat across days, so an audit row only
@@ -349,9 +355,17 @@ class LoopRunner:
             newer = [r for r in audit if _when(r.get("at")) >= since]
             events = {r.get("event") for r in newer
                       if r.get("incident_id") == incident_id}
+            # The LAST decision counts, not any: approve audits "approved"
+            # before `start()`, so a failed approve leaves "approved" then
+            # "approval_not_run", and a reject may follow it. Settling on any
+            # "approved" recorded a fix that never ran.
+            decision = next((r.get("event") for r in reversed(newer)
+                             if r.get("incident_id") == incident_id
+                             and r.get("event") in ("approved", "rejected",
+                                                    "approval_not_run")), None)
 
             if record.get("status") == str(loop.IncidentStatus.AWAITING):
-                if "approved" in events:
+                if decision == "approved":
                     rerun = next((str(r.get("incident_id")) for r in newer
                                   if r.get("event") == "permit"
                                   and r.get("approved_from") == incident_id), "")
@@ -360,7 +374,7 @@ class LoopRunner:
                         f"approved by the operator; the fix ran as {rerun}" if rerun
                         else "approved by the operator; the audit log does not "
                              "name the re-run")
-                elif "rejected" in events:
+                elif decision == "rejected":
                     # Refused, and the result never reached the store. Without
                     # this, restoring parked plans would bring it back to life.
                     reason = next((str(r.get("reason") or "") for r in newer
@@ -482,6 +496,11 @@ class LoopRunner:
         # Prompt text is not that - it is on disk, here, before detection runs.
         declared = self.manifest().versioned_paths.get("prompts")
         contents = baseline_doc.get("prompt_contents") or {}
+        if declared and not contents:
+            # Declared but nothing captured: None reaches the builder, whose
+            # refusal escalates cleanly. Absent, the loop fell back to the
+            # rerank threshold, and the builder crashed calling .get on a float.
+            values["rollback_prompt"] = None
         if declared and contents:
             values["rollback_prompt"] = {
                 "dir": str((Path(self.settings.target_path) / declared).resolve()),
@@ -690,6 +709,8 @@ class LoopRunner:
                 baseline_prompt_files=dict(
                     (baseline_doc.get("prompt_version") or {}).get("files") or {}
                 ),
+                # Digests say what changed; only captured text can be restored.
+                prompts_restorable=bool(baseline_doc.get("prompt_contents")),
                 spec=spec,
                 declared_services=sorted(services),
                 declared_corpus_chunks=fp.chunks if fp else None,
@@ -845,6 +866,11 @@ class LoopRunner:
                                 "plan": loop.ApprovedPlan.of(result),
                                 "at": datetime.now(UTC).isoformat(timespec="seconds"),
                             }
+                        # In memory under the same lock that makes the plan
+                        # approvable: until then `find()` returned the RUNNING
+                        # placeholder, and an approve in that gap raised an
+                        # illegal RUNNING -> APPROVED. The store write follows.
+                        self._incidents[incident_id] = result
                         self._running = ""
                     self._remember(result)
                     telemetry.record_incident(result)
