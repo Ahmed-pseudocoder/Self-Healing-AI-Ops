@@ -74,3 +74,20 @@ def test_nothing_sets_a_status_except_transition() -> None:
         if direct.search(line) and "def transition" not in line and "# lifecycle-ok" not in line
     ]
     assert not offenders, f"status set outside transition(): {offenders}"
+
+
+def test_every_change_to_a_parked_plan_is_marked() -> None:
+    """A parked incident is its plan in `_awaiting` AND its AWAITING status.
+    A write to one that forgets the other is how a plan and its row drift
+    apart, so each write is marked with what keeps the pair in step, and
+    every exit goes through `_close_parked` (see test_restart)."""
+    root = Path(loop.__file__).parent
+    write = re.compile(r"_awaiting(\[[^\]]*\]\s*=|\.(pop|setdefault|clear|update)\(|\s*=\s*\{)")
+    offenders = [
+        f"{path.relative_to(root)}:{n}"
+        for path in root.rglob("*.py")
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if write.search(line) and "# parked-ok" not in line
+        and "self._awaiting: dict" not in line
+    ]
+    assert not offenders, f"_awaiting changed without a parked-ok note: {offenders}"

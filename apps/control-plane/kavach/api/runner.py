@@ -372,7 +372,7 @@ class LoopRunner:
                 elif (plan := parked_plan_of(record)) is not None:
                     # Still true: it waits for a person. Park it again rather
                     # than lapse it; approving re-checks the target first.
-                    self._awaiting[incident_id] = {
+                    self._awaiting[incident_id] = {  # parked-ok: row stays AWAITING
                         "plan": plan,
                         "use_rca": plan.diagnosed_by == "llm_rca",
                         "at": str(record.get("detected_at") or ""),
@@ -616,9 +616,10 @@ class LoopRunner:
     def find(self, incident_id: str) -> loop.Incident | None:
         """`incident()`, falling back to the store. Read paths only.
 
-        Not used to decide `approve()` or `reject()`: those gate on
+        Not used to DECIDE `approve()` or `reject()`: those gate on
         `_awaiting`, which only the startup settle repopulates from the store
-        (ADR 0028 amendment). See `Incident.from_dict`.
+        (ADR 0028 amendment). `_close_parked` uses it only to find the
+        incident whose status it then moves. See `Incident.from_dict`.
         """
         found = self.incident(incident_id)
         if found is not None:
@@ -833,7 +834,7 @@ class LoopRunner:
                             # The human now has the plan, the risk tier, the
                             # pre-state and the inverse, which is everything the
                             # approval dialog needs (DESIGN_SYSTEM §7.7).
-                            self._awaiting[incident_id] = {
+                            self._awaiting[incident_id] = {  # parked-ok: status is AWAITING
                                 "baseline_value": baseline_value,
                                 "policy": policy,
                                 # How this plan was DERIVED, so approving it
@@ -972,7 +973,7 @@ class LoopRunner:
                 raise LoopBusyError(
                     f"a loop run is already in flight ({self._running})"
                 )
-            parked = self._awaiting.pop(incident_id)
+            parked = self._awaiting.pop(incident_id)  # parked-ok: closed or re-parked below
         plan: loop.ApprovedPlan = parked["plan"]
 
         self.audit.append("approved", incident_id=incident_id, actor="operator",
@@ -1004,16 +1005,13 @@ class LoopRunner:
             # Nothing ran: `start()` raises only before its worker exists.
             # Park the plan again so the approval is not lost with the error.
             with self._lock:
-                self._awaiting.setdefault(incident_id, parked)
+                self._awaiting.setdefault(incident_id, parked)  # parked-ok: still AWAITING
             self.audit.append("approval_not_run", incident_id=incident_id,
                               reason=f"{type(exc).__name__}: {exc}")
             raise
-        old = self.find(incident_id)
-        if old is not None:
-            loop.transition(old, loop.IncidentStatus.APPROVED)
-            old.outcome = (f"approved by the operator; the fix runs as "
-                           f"{new.incident_id}")
-            self._remember(old)
+        self._close_parked(incident_id, loop.IncidentStatus.APPROVED,
+                           outcome=(f"approved by the operator; the fix runs as "
+                                    f"{new.incident_id}"))
         logger.info("plan approved", incident_id=incident_id, fix_run=new.incident_id)
         return new
 
@@ -1032,13 +1030,30 @@ class LoopRunner:
         with self._lock:
             if incident_id not in self._awaiting:
                 raise NotAwaitingError(f"{incident_id} is not awaiting approval")
-            self._awaiting.pop(incident_id)
+            self._awaiting.pop(incident_id)  # parked-ok: closed just below
         self.audit.append("rejected", incident_id=incident_id,
                           actor="operator", reason=reason)
         logger.info("plan rejected", incident_id=incident_id, reason=reason)
-        inc = self._incidents.get(incident_id)
-        if inc is not None:
-            loop.transition(inc, loop.IncidentStatus.ESCALATED)
-            inc.escalation_reason = f"rejected by operator: {reason}"
-            inc.outcome = "not executed; the operator refused the plan"
-            self._remember(inc)
+        self._close_parked(incident_id, loop.IncidentStatus.ESCALATED,
+                           outcome="not executed; the operator refused the plan",
+                           escalation_reason=f"rejected by operator: {reason}")
+
+    def _close_parked(self, incident_id: str, to: loop.IncidentStatus, *,
+                      outcome: str, escalation_reason: str = "") -> None:
+        """The status half of taking a plan out of `_awaiting`.
+
+        A parked incident is two things that must agree: its plan here and
+        its AWAITING status. Every exit from parking ends here, which finds the
+        incident in memory OR the store: a plan restored after a restart has
+        its incident only in the store. Reject used to look in memory alone,
+        so a restored plan, once rejected, kept reading AWAITING_APPROVAL.
+        """
+        inc = self.find(incident_id)
+        if inc is None:
+            logger.warning("parked incident not found to close", incident_id=incident_id)
+            return
+        loop.transition(inc, to)
+        inc.outcome = outcome
+        if escalation_reason:
+            inc.escalation_reason = escalation_reason
+        self._remember(inc)

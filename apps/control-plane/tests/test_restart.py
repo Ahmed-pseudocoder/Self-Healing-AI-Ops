@@ -156,6 +156,22 @@ async def test_a_parked_plan_is_still_waiting_after_a_restart_and_can_be_approve
     assert "INC-FIX" in store.rows["INC-204636"]["outcome"]
 
 
+def test_a_restored_plan_rejected_is_escalated_in_the_store(tmp_path: Path) -> None:
+    """A restored plan's incident is only in the store, not in memory. Reject
+    used to look in memory alone, drop the plan and leave the row saying
+    AWAITING_APPROVAL until the next restart settled it."""
+    runner, store = a_runner(tmp_path, parked_row())
+    runner.recover()
+
+    runner.reject("INC-204636", "the threshold change looks deliberate")
+
+    assert runner.awaiting() == []
+    saved = store.rows["INC-204636"]
+    assert saved["status"] == "ESCALATED"
+    assert saved["escalation_reason"] == (
+        "rejected by operator: the threshold change looks deliberate")
+
+
 def test_a_restored_deterministic_plan_is_re_derived_without_the_llm(tmp_path: Path) -> None:
     runner, _ = a_runner(tmp_path, parked_row(diagnosed_by="deterministic"))
     runner.recover()
