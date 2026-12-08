@@ -1,0 +1,97 @@
+started 2026-12-08T20:07:31.9815227+05:30 at 2e8e656 Bench pacer also waits under the circuit breaker (3 heals of one class per 30 min), so a single-class bench cannot score permit()'s refusal as a miss
+==============================================================================
+make bench - live metrics over repeated injections
+==============================================================================
+  mode               APPROVAL
+  corpus             {'chunks': 0.0, 'files': 0.0}
+  EXPERIMENT         expecting {'chunks': 0.0, 'files': 0.0}, not the paper's {'chunks': 30.0, 'files': 2.0}; written to ../../harness/reports/bench-fabric-f01-rerun.json
+  plan               1 classes x 5 reps = 5 injections
+  estimated runtime  ~1.0h, paced under permit()'s blast radius. Unattended by design.
+
+  RCA model          openai/gpt-oss-120b via groq, backup gemini-2.5-flash via gemini
+
+  rep 1 F01  detect=31.0s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=45.7 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 2 F01  detect=45.8s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=58.1 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 3 F01  detect=40.7s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=52.8 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 3 F01 heals in the last 30 min, breaker limit 3. Waiting 25.0 min. Nothing is being reset.
+  rep 4 F01  detect=30.8s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=45.8 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 3 F01 heals in the last 30 min, breaker limit 3. Waiting 0.6 min. Nothing is being reset.
+  rep 5 F01  detect=25.6s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=40.7 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+
+==============================================================================
+METRICS  (PRD section 10)
+==============================================================================
+  DENOMINATOR: 1 fault classes x 5 reps = 5 injections, 5 usable
+  Classes: F01. Not the seven PRD section 6
+  assumed: F05 dropped, F03 never had an injector, F09 closed on
+  measurement as not injectable. F02 restored by ADR 0023.
+
+  metric                             value              target
+  detection rate                     100% (5/5)         >= 95%
+  localization (service)             0% (0/5)           >= 80%
+  RCA accuracy (LLM own answer)      100% (5/5)         >= 75%
+    of which: fault class named      100% (5/5)         the figure above
+    no answer returned               0% (0/5)           provider failure, not a class
+    repair action correct            100% (5/5)         no target yet
+    answer is self-consistent        100% (5/5)         measured, NOT enforced
+  auto-resolution rate               100% (5/5)         >= 70% of LOW
+  FALSE HEALING                      0% (0/5)           <= 5%
+  rollback correctness               n/a                100%
+  MTTD (median)                      31.0s              < 30s
+    first verdict (median)           36.6s              detect+RCA+gate, no target
+  MTTR (median)                      45.8s              < 180s
+  audit completeness                 100% (5/5)         100%
+  audit chain intact                 True               True
+  target state clean after run       100% (5/5)         100%
+
+------------------------------------------------------------------------------
+CONDITIONALS (PRD section 10.1) - the part a reviewer asks about
+------------------------------------------------------------------------------
+  P(heal | diagnosis correct)  100% (5/5)
+  P(heal | diagnosis WRONG)    n/a
+  P(heal | NO diagnosis)       n/a
+  P(diagnosis correct | heal)  100% (5/5)
+
+  A high auto-resolution rate next to a high P(heal | wrong) means a
+  symptom-matcher with an LLM attached. Report both or neither.
+
+------------------------------------------------------------------------------
+LOCALIZATION, WITH ITS DENOMINATOR (PRD section 10.2)
+------------------------------------------------------------------------------
+  Every implemented fault lands on `backend`, so this is a 1-way
+  choice dressed as a 1-way one. Stated first because a reviewer
+  finds it in one question.
+    F01 -> fabric     5
+
+------------------------------------------------------------------------------
+DETERMINISTIC CROSS-CHECK
+------------------------------------------------------------------------------
+  LLM diagnoses refused: 0/5
+
+------------------------------------------------------------------------------
+CLASS ACCURACY IS NOT ACTION ACCURACY
+------------------------------------------------------------------------------
+                        action right    action wrong    
+  class right           5               0               
+  class wrong           0               0               
+
+  `RCA accuracy` is the class row totals. The top-right cell is the
+  one it cannot see: a correct fault class with a repair that class
+  may not use. The gate catches it; the metric scores it correct.
+
+  fault_name matches its own class code: 5/5
+
+------------------------------------------------------------------------------
+THROUGHPUT CEILING (FR-16), measured not assumed
+------------------------------------------------------------------------------
+  permit() allows 5 incident starts per sliding
+  hour and an approved heal costs 1. This bench
+  waited 26 minutes in total to stay
+  underneath it, and under the breaker (3 heals of one
+  class per 30 min). Nothing was reset, raised or disabled.
+  => Kavach performs at most 5 approved heals per hour
+     and halts rather than widening. That is a demo constraint as
+     much as an operational one.
+
+  artifact ..\..\harness\reports\bench-fabric-f01-rerun.json
+BENCH-DONE exit 0 2026-12-08T20:43:38.9350415+05:30
