@@ -110,6 +110,7 @@ def _prompt_catalogue() -> dict[str, str]:
 
 
 CATALOGUE = _prompt_catalogue()
+from kavach.safety.limits import Limits  # noqa: E402
 from kavach.target import TargetClient, TargetEndpoints  # noqa: E402
 from kavach.verification import fast  # noqa: E402
 
@@ -124,6 +125,13 @@ EXPECTED_CORPUS = {"chunks": 30.0, "files": 2.0}
 # only decides how long the bench waits so it measures heals, not the limiter.
 INCIDENTS_PER_HOUR = 5
 INCIDENTS_PER_RUN = 1
+# The circuit breaker, read from `safety/limits.py` rather than re-typed: 3
+# heals of one (service, fault class) in 30 minutes opens it. At one incident
+# per heal, 5 can now fit in an hour, so a single-class bench could trip it
+# and the bench would score the refusal as Kavach missing a fault.
+_BREAKER = Limits()
+HEALS_PER_CLASS = _BREAKER.heals_per_pair
+BREAKER_WINDOW_S = _BREAKER.breaker_window.total_seconds()
 
 
 def expected_corpus(flag: str) -> tuple[dict[str, float], bool]:
@@ -154,21 +162,43 @@ class Pacer:
     run that may consume one incident, if that would breach the limit, it
     sleeps until the oldest start ages out. It never resets anything: the
     limiter is the system under test, not an obstacle to it.
+
+    The same for the circuit breaker, per fault class: it waits until fewer
+    than `HEALS_PER_CLASS` heals of the class are inside the breaker window.
+    Keyed by the injected class, so a misdiagnosed heal makes it wait longer
+    than needed, never shorter.
     """
 
     def __init__(self, limit: int = INCIDENTS_PER_HOUR) -> None:
         self.limit = limit
         self.starts: deque[float] = deque()
+        self.heals: dict[str, deque[float]] = {}
         self.waited_s = 0.0
+
+    def _wait_breaker(self, fault_class: str) -> float:
+        times = self.heals.setdefault(fault_class, deque())
+        waited = 0.0
+        while True:
+            cutoff = time.time() - BREAKER_WINDOW_S
+            while times and times[0] < cutoff:
+                times.popleft()
+            if len(times) < HEALS_PER_CLASS:
+                return waited
+            sleep_s = max(1.0, (times[0] + BREAKER_WINDOW_S) - time.time() + 2)
+            say(f"    pacing: {len(times)} {fault_class} heals in the last "
+                f"{BREAKER_WINDOW_S / 60:.0f} min, breaker limit {HEALS_PER_CLASS}. "
+                f"Waiting {sleep_s / 60:.1f} min. Nothing is being reset.")
+            time.sleep(sleep_s)
+            waited += sleep_s
 
     def _prune(self) -> None:
         cutoff = time.time() - 3600
         while self.starts and self.starts[0] < cutoff:
             self.starts.popleft()
 
-    def wait_for(self, incidents: int) -> float:
+    def wait_for(self, incidents: int, fault_class: str = "") -> float:
+        waited = self._wait_breaker(fault_class) if fault_class else 0.0
         self._prune()
-        waited = 0.0
         while len(self.starts) + incidents > self.limit:
             oldest = self.starts[0]
             sleep_s = max(1.0, (oldest + 3600) - time.time() + 2)
@@ -181,10 +211,12 @@ class Pacer:
         self.waited_s += waited
         return waited
 
-    def spend(self, incidents: int) -> None:
+    def spend(self, incidents: int, fault_class: str = "") -> None:
         now = time.time()
         for _ in range(incidents):
             self.starts.append(now)
+            if fault_class:
+                self.heals.setdefault(fault_class, deque()).append(now)
 
 
 @dataclass
@@ -329,7 +361,7 @@ def audit_has_execution(incident_id: str) -> bool:
 def one_run(client: TargetClient, fault_class: str, rep: int,
             pacer: Pacer, approve_after_s: float = 0.0) -> Run:
     r = Run(fault_class=fault_class, rep=rep)
-    r.paced_wait_s = pacer.wait_for(INCIDENTS_PER_RUN)
+    r.paced_wait_s = pacer.wait_for(INCIDENTS_PER_RUN, fault_class)
 
     ok, _ = drain(client)
     if not ok:
@@ -398,7 +430,7 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
         # run that parked or escalated. Spent after the fact, so the pacer's
         # window slides slightly later than permit()'s: conservative.
         if r.executed:
-            pacer.spend(1)
+            pacer.spend(1, fault_class)
         if r.executed:
             r.audit_recorded = audit_has_execution(r.incident_id)
         r.resolved = inc.get("status") == "RESOLVED"
@@ -660,7 +692,8 @@ def emit(bench: Bench, classes: list[str], reps: int) -> bool:
     say(f"  permit() allows {INCIDENTS_PER_HOUR} incident starts per sliding")
     say(f"  hour and an approved heal costs {INCIDENTS_PER_RUN}. This bench")
     say(f"  waited {bench.paced_wait_total_s / 60:.0f} minutes in total to stay")
-    say("  underneath it. Nothing was reset, raised or disabled.")
+    say(f"  underneath it, and under the breaker ({HEALS_PER_CLASS} heals of one")
+    say(f"  class per {BREAKER_WINDOW_S / 60:.0f} min). Nothing was reset, raised or disabled.")
     say(f"  => Kavach performs at most "
         f"{INCIDENTS_PER_HOUR // INCIDENTS_PER_RUN} approved heals per hour")
     say("     and halts rather than widening. That is a demo constraint as")
