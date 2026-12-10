@@ -16,9 +16,12 @@ printed with every table precisely because it shrank, and every bench
 before 2026-11-10 was run over four.
 
 **It cannot run fast, and that is the finding rather than the problem.**
-`permit()`'s blast radius allows five incidents an hour and an approved heal
-costs two of them - the run, then the approval. So a full bench is hours of
-mostly waiting. The alternative was restarting the API between repetitions
+`permit()`'s blast radius allows five incidents an hour, and an approved heal
+costs one: `BlastRadius.record` runs only after an action executes, and the
+parked run executes nothing. (This said two until 2026-12-08; the audit log's
+573 permit decisions never showed the live count above 4/5, so the bench had
+been waiting twice as long as the limiter required.) A full bench is still
+hours of mostly waiting. The alternative was restarting the API between repetitions
 to clear the in-memory counter, which would have been quick and would have
 measured a system that does not exist. Nothing here resets, raises or
 disables the limiter; the runner paces itself underneath it and reports the
@@ -61,8 +64,11 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTROL_PLANE = ROOT / "apps" / "control-plane"
 sys.path[:0] = [str(ROOT), str(CONTROL_PLANE)]
 
+from harness.faults.base import refuse_undeclared  # noqa: E402
+from harness.inject import application_service, declared_faults  # noqa: E402
 from harness.kavach_baseline import (  # noqa: E402
     CLASSES,
+    FAST_SET,
     api,
     build,
     corpus,
@@ -104,17 +110,28 @@ def _prompt_catalogue() -> dict[str, str]:
 
 
 CATALOGUE = _prompt_catalogue()
+from kavach.safety.limits import Limits  # noqa: E402
 from kavach.target import TargetClient, TargetEndpoints  # noqa: E402
 from kavach.verification import fast  # noqa: E402
 
-FAST_SET = CONTROL_PLANE / "kavach" / "verification" / "fast_set.yaml"
 TARGET = "http://127.0.0.1:8000"
 EXPECTED_CORPUS = {"chunks": 30.0, "files": 2.0}
 
-# `safety/limits.py`: five incident STARTS in a sliding hour. An approved
-# heal is two of them. Read from the module so a change there changes this.
+# `safety/limits.py`: five incident STARTS in a sliding hour, counted when an
+# action EXECUTES (`SafetyEngine.record_execution`). An approved heal executes
+# once, under the approval's incident id, so it costs one. It was 2 until
+# 2026-12-08, an assumption the audit log contradicts (live count never above
+# 4/5 across 573 permit() decisions). permit() still enforces the limit; this
+# only decides how long the bench waits so it measures heals, not the limiter.
 INCIDENTS_PER_HOUR = 5
-INCIDENTS_PER_RUN = 2
+INCIDENTS_PER_RUN = 1
+# The circuit breaker, read from `safety/limits.py` rather than re-typed: 3
+# heals of one (service, fault class) in 30 minutes opens it. At one incident
+# per heal, 5 can now fit in an hour, so a single-class bench could trip it
+# and the bench would score the refusal as Kavach missing a fault.
+_BREAKER = Limits()
+HEALS_PER_CLASS = _BREAKER.heals_per_pair
+BREAKER_WINDOW_S = _BREAKER.breaker_window.total_seconds()
 
 
 def expected_corpus(flag: str) -> tuple[dict[str, float], bool]:
@@ -141,25 +158,47 @@ def say(m: str = "") -> None:
 class Pacer:
     """Keeps the bench underneath `permit()`'s blast radius, by waiting.
 
-    A sliding hour of incident start times, mirroring `BlastRadius`. Before a
-    run that will consume two incidents, if that would breach the limit, it
+    A sliding hour of executed-action times, mirroring `BlastRadius`. Before a
+    run that may consume one incident, if that would breach the limit, it
     sleeps until the oldest start ages out. It never resets anything: the
     limiter is the system under test, not an obstacle to it.
+
+    The same for the circuit breaker, per fault class: it waits until fewer
+    than `HEALS_PER_CLASS` heals of the class are inside the breaker window.
+    Keyed by the injected class, so a misdiagnosed heal makes it wait longer
+    than needed, never shorter.
     """
 
     def __init__(self, limit: int = INCIDENTS_PER_HOUR) -> None:
         self.limit = limit
         self.starts: deque[float] = deque()
+        self.heals: dict[str, deque[float]] = {}
         self.waited_s = 0.0
+
+    def _wait_breaker(self, fault_class: str) -> float:
+        times = self.heals.setdefault(fault_class, deque())
+        waited = 0.0
+        while True:
+            cutoff = time.time() - BREAKER_WINDOW_S
+            while times and times[0] < cutoff:
+                times.popleft()
+            if len(times) < HEALS_PER_CLASS:
+                return waited
+            sleep_s = max(1.0, (times[0] + BREAKER_WINDOW_S) - time.time() + 2)
+            say(f"    pacing: {len(times)} {fault_class} heals in the last "
+                f"{BREAKER_WINDOW_S / 60:.0f} min, breaker limit {HEALS_PER_CLASS}. "
+                f"Waiting {sleep_s / 60:.1f} min. Nothing is being reset.")
+            time.sleep(sleep_s)
+            waited += sleep_s
 
     def _prune(self) -> None:
         cutoff = time.time() - 3600
         while self.starts and self.starts[0] < cutoff:
             self.starts.popleft()
 
-    def wait_for(self, incidents: int) -> float:
+    def wait_for(self, incidents: int, fault_class: str = "") -> float:
+        waited = self._wait_breaker(fault_class) if fault_class else 0.0
         self._prune()
-        waited = 0.0
         while len(self.starts) + incidents > self.limit:
             oldest = self.starts[0]
             sleep_s = max(1.0, (oldest + 3600) - time.time() + 2)
@@ -172,10 +211,12 @@ class Pacer:
         self.waited_s += waited
         return waited
 
-    def spend(self, incidents: int) -> None:
+    def spend(self, incidents: int, fault_class: str = "") -> None:
         now = time.time()
         for _ in range(incidents):
             self.starts.append(now)
+            if fault_class:
+                self.heals.setdefault(fault_class, deque()).append(now)
 
 
 @dataclass
@@ -217,6 +258,7 @@ class Run:
     # and only one of them is the system under test.
     escalation_reason: str = ""
     service: str = ""
+    expected_service: str = "backend"
     action: str = ""
     executed: bool = False
     resolved: bool = False
@@ -285,7 +327,7 @@ class Run:
 
     @property
     def localization_correct(self) -> bool:
-        return self.service == "backend"
+        return self.service == self.expected_service
 
 
 def audit_has_execution(incident_id: str) -> bool:
@@ -318,9 +360,10 @@ def audit_has_execution(incident_id: str) -> bool:
 
 
 def one_run(client: TargetClient, fault_class: str, rep: int,
-            pacer: Pacer) -> Run:
-    r = Run(fault_class=fault_class, rep=rep)
-    r.paced_wait_s = pacer.wait_for(INCIDENTS_PER_RUN)
+            pacer: Pacer, approve_after_s: float = 0.0,
+            expected_service: str = "backend") -> Run:
+    r = Run(fault_class=fault_class, rep=rep, expected_service=expected_service)
+    r.paced_wait_s = pacer.wait_for(INCIDENTS_PER_RUN, fault_class)
 
     ok, _ = drain(client)
     if not ok:
@@ -330,6 +373,10 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
     pre_settings = dict(client.settings())
     pre_prompts = dict((client.config().get("prompt_version") or {}).get("files") or {})
     fault = build(fault_class, client)
+    # Set once Kavach accepts a run. A timeout after that may follow an
+    # executed repair that BlastRadius counted, so the except path spends too.
+    # ponytail: over-counts a run that only escalated; that costs wait, never a heal.
+    may_have_executed = spent = False
     try:
         fault.inject()
         t0 = time.time()
@@ -341,10 +388,10 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
             r.warmup_s = warm_up_f02(client)
 
         code, started = api("/v1/loop/run?rca=true", "POST")
-        pacer.spend(1)
         if code != 202:
             r.error = f"loop/run {code}: {started}"
             return r
+        may_have_executed = True
         inc = wait_terminal(str(started["incident_id"]))
 
         r.det_class = str(inc.get("fault_class") or "")
@@ -374,14 +421,24 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
                                  f"{rca.get('provider') or '?'}")
 
         if inc.get("status") == "AWAITING_APPROVAL":
+            # A person does not approve within 3 s. `--approve-after` waits
+            # first, so the approved re-check reads Prometheus later, as it
+            # would with an operator (ADR 0033's F02 race).
+            if approve_after_s:
+                time.sleep(approve_after_s)
             code, second = api(
                 f"/v1/incidents/{started['incident_id']}/approve", "POST")
-            pacer.spend(1)
             if code == 202:
                 inc = wait_terminal(str(second["incident_id"]))
 
         r.incident_id = str(inc.get("incident_id") or "")
         r.executed = bool((inc.get("action") or {}).get("executed"))
+        # Mirror BlastRadius.record: one per EXECUTED action, nothing for a
+        # run that parked or escalated. Spent after the fact, so the pacer's
+        # window slides slightly later than permit()'s: conservative.
+        if r.executed:
+            pacer.spend(1, fault_class)
+            spent = True
         if r.executed:
             r.audit_recorded = audit_has_execution(r.incident_id)
         r.resolved = inc.get("status") == "RESOLVED"
@@ -405,6 +462,8 @@ def one_run(client: TargetClient, fault_class: str, rep: int,
             r.false_healing = not independent.passed
     except Exception as exc:
         r.error = f"{type(exc).__name__}: {exc}"
+        if may_have_executed and not spent:
+            pacer.spend(1, fault_class)
     finally:
         try:
             fault.revert()
@@ -556,7 +615,8 @@ def emit(bench: Bench, classes: list[str], reps: int) -> bool:
     say("-" * 78)
     say("LOCALIZATION, WITH ITS DENOMINATOR (PRD section 10.2)")
     say("-" * 78)
-    say("  Every implemented fault lands on `backend`, so this is a 1-way")
+    declared = sorted({r.expected_service for r in runs}) or ["backend"]
+    say(f"  Every implemented fault lands on `{'`, `'.join(declared)}`, so this is a 1-way")
     say(f"  choice dressed as a {len(classes)}-way one. Stated first because a reviewer")
     say("  finds it in one question.")
     conf: Counter[tuple[str, str]] = Counter(
@@ -643,7 +703,8 @@ def emit(bench: Bench, classes: list[str], reps: int) -> bool:
     say(f"  permit() allows {INCIDENTS_PER_HOUR} incident starts per sliding")
     say(f"  hour and an approved heal costs {INCIDENTS_PER_RUN}. This bench")
     say(f"  waited {bench.paced_wait_total_s / 60:.0f} minutes in total to stay")
-    say("  underneath it. Nothing was reset, raised or disabled.")
+    say(f"  underneath it, and under the breaker ({HEALS_PER_CLASS} heals of one")
+    say(f"  class per {BREAKER_WINDOW_S / 60:.0f} min). Nothing was reset, raised or disabled.")
     say(f"  => Kavach performs at most "
         f"{INCIDENTS_PER_HOUR // INCIDENTS_PER_RUN} approved heals per hour")
     say("     and halts rather than widening. That is a demo constraint as")
@@ -678,6 +739,9 @@ def main() -> int:
     ap.add_argument("--json-out", default="")
     ap.add_argument("--expect-corpus", default="",
                     help="CHUNKS,FILES: a separate experiment on another corpus")
+    ap.add_argument("--approve-after", type=float, default=0.0,
+                    help="seconds to wait before approving, like an operator "
+                         "would; MTTR includes the wait")
     args = ap.parse_args()
     expected, experiment = expected_corpus(args.expect_corpus)
     if not args.json_out:
@@ -700,6 +764,7 @@ def main() -> int:
         health=TARGET + "/healthz", chat=TARGET + "/v1/chat",
         config=TARGET + "/v1/admin/config", admin_token=admin_token))
     classes = [c.strip() for c in args.classes.split(",") if c.strip()]
+    refuse_undeclared(classes, declared_faults())
 
     say("=" * 78)
     say("make bench - live metrics over repeated injections")
@@ -732,9 +797,10 @@ def main() -> int:
     say(f"  RCA model          {bench.model or 'UNKNOWN - /v1/system did not say'}")
     say("")
     pacer = Pacer()
+    service = application_service()
     for rep in range(1, args.reps + 1):
         for fc in classes:
-            r = one_run(client, fc, rep, pacer)
+            r = one_run(client, fc, rep, pacer, args.approve_after, service)
             bench.runs.append(r)
             say(f"  rep {rep} {fc}  detect={r.mttd_s}s llm={r.llm_class or '-'}"
                 f"({r.llm_confidence})->{r.llm_action or '-'} "
@@ -757,6 +823,7 @@ def main() -> int:
         "incidents_per_hour_limit": INCIDENTS_PER_HOUR,
         "corpus": live,
         "experiment": experiment,
+        "approve_after_s": args.approve_after,
         "runs": [asdict(r) for r in bench.runs],
     }, indent=2, default=str) + "\n", encoding="utf-8")
     say("")

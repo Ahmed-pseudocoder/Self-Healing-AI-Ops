@@ -10,7 +10,7 @@
 "use client";
 
 import { HistoryTable } from "@/components/incident/IncidentStream";
-import { Empty, Page, Unreachable, UNREACHABLE } from "@/components/ui/Page";
+import { Empty, Page, RetainedNotice, Unreachable, UNREACHABLE } from "@/components/ui/Page";
 import { api } from "@/lib/api";
 import { usePolled, useSystem } from "@/lib/live";
 
@@ -19,7 +19,14 @@ const loadAll = () => api.GET("/v1/incidents", { params: { query: { limit: LIMIT
 
 export default function HistoryPage() {
   const { system } = useSystem();
-  const { data: incidents, failed } = usePolled(loadAll, 15_000);
+  const {
+    data: incidents,
+    loading,
+    failed,
+    stale,
+    lastReceivedAt,
+    refresh,
+  } = usePolled(loadAll, 15_000);
 
   return (
     <Page
@@ -28,8 +35,16 @@ export default function HistoryPage() {
       title="History"
       intro="Every incident in the store, newest first. Open one to see its evidence, diagnosis, plan and verification on the operations screen."
     >
-      <Unreachable message={failed ? UNREACHABLE : ""} />
-      {incidents === null ? (
+      {!stale && <Unreachable message={failed ? UNREACHABLE : ""} onRetry={refresh} />}
+      {stale && incidents !== null && (
+        <RetainedNotice
+          ageIso={lastReceivedAt}
+          scope={`newest ${LIMIT} stored incidents across all apps (${incidents.length} loaded)`}
+          detail="Latest refresh from `/v1/incidents` failed."
+          onRetry={refresh}
+        />
+      )}
+      {incidents === null && loading && !failed ? (
         // §8 Loading: a skeleton block, never a spinner.
         <div
           data-testid="history-skeleton"
@@ -40,10 +55,18 @@ export default function HistoryPage() {
             background: "var(--k-surface-raised)",
           }}
         />
+      ) : incidents === null ? (
+        <Empty>
+          Could not load incident history (searched newest {LIMIT} records across
+          all apps via `/v1/incidents`). Use Retry now or start the control plane.
+        </Empty>
       ) : incidents.length === 0 ? (
-        <Empty>No incidents yet. Start a run from the operations screen.</Empty>
+        <Empty>
+          No incidents found across all stored apps (searched the newest {LIMIT}{" "}
+          records from `/v1/incidents`). Start a run from the operations screen.
+        </Empty>
       ) : (
-        <div style={{ maxWidth: 1040 }}>
+        <div style={{ maxWidth: 1040, minWidth: 0 }}>
           <HistoryTable
             incidents={incidents}
             title={`${incidents.length}${incidents.length === LIMIT ? "+" : ""} incidents`}

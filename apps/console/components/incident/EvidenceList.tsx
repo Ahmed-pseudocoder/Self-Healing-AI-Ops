@@ -49,7 +49,7 @@ function Item({
     <li
       ref={row}
       id={`evidence-${item.eid}`}
-      style={{ borderBottom: "1px solid var(--k-border-subtle)" }}
+      style={{ borderBottom: "1px solid var(--k-border-subtle)", minWidth: 0 }}
     >
       <button
         type="button"
@@ -58,7 +58,7 @@ function Item({
         aria-controls={`evidence-body-${item.eid}`}
         style={{
           display: "grid",
-          gridTemplateColumns: "16px 64px 1fr 14px",
+          gridTemplateColumns: "16px 64px minmax(0, 1fr) 14px",
           gap: "var(--k-space-2)",
           alignItems: "center",
           width: "100%",
@@ -104,6 +104,16 @@ function Item({
           <dd style={{ margin: 0, whiteSpace: "pre" }}>{item.value}</dd>
           <dt className="k-faint">kind</dt>
           <dd style={{ margin: 0 }}>{item.kind}</dd>
+          {item.kind === "metric" && (
+            <>
+              <dt className="k-faint">source</dt>
+              <dd style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+                {/retrieval|ragapp|similarity|chunk/i.test(item.name)
+                  ? "Monitored app retrieval metric (target telemetry)"
+                  : "Monitored app metric (target telemetry)"}
+              </dd>
+            </>
+          )}
           {item.expected && (
             <>
               <dt className="k-faint">healthy</dt>
@@ -127,25 +137,32 @@ export function EvidenceList({
   citedIds,
   openId,
   onOpenChange,
+  hasRca = false,
+  detectionEvidenceCount = 0,
 }: {
   items: EvidenceItem[];
   citedIds: string[];
   openId: string;
   onOpenChange: (eid: string) => void;
+  hasRca?: boolean;
+  detectionEvidenceCount?: number;
 }) {
   const [filterCited, setFilterCited] = useState(false);
   const cited = new Set(citedIds);
   const shown = filterCited ? items.filter((i) => cited.has(i.eid)) : items;
 
   return (
-    <section aria-labelledby="evidence-heading">
+    <section aria-labelledby="evidence-heading" style={{ minWidth: 0 }}>
+      <p className="k-xs k-faint" style={{ margin: "0 0 2px" }}>
+        Step 2 · Retrieval &amp; system evidence
+      </p>
       <header
         style={{
           display: "flex",
           alignItems: "baseline",
           justifyContent: "space-between",
           gap: "var(--k-space-2)",
-          marginBottom: "var(--k-space-2)",
+          marginBottom: "var(--k-space-1)",
         }}
       >
         <h3 id="evidence-heading">Evidence ({items.length})</h3>
@@ -168,10 +185,20 @@ export function EvidenceList({
           </button>
         )}
       </header>
+      {(items.length > 0 || hasRca) && (
+        <p className="k-xs k-faint" style={{ margin: "0 0 var(--k-space-2)", overflowWrap: "anywhere" }}>
+          Supplied via <span className="k-mono-sm">/v1/incidents</span> telemetry/config/log frames
+          (retrieved passage text is not exposed by the backend API).
+        </p>
+      )}
 
       {items.length === 0 ? (
         <p className="k-sm k-muted" style={{ margin: 0 }}>
-          No evidence collected. The frame is built when RCA runs.
+          {hasRca
+            ? "No citable EV-* evidence items were attached to this RCA record."
+            : detectionEvidenceCount > 0
+              ? "No RCA evidence frame (EV-*) recorded; see Observed symptom signals above."
+              : "No evidence collected. The frame is built when RCA runs."}
         </p>
       ) : (
         <ul

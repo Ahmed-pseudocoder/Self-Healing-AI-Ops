@@ -52,28 +52,57 @@ export function Timeline({
   return (
     <section
       aria-labelledby="timeline-heading"
-      style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}
+      style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1, minWidth: 0 }}
     >
       <header
         style={{
           display: "flex",
+          flexWrap: "wrap",
           alignItems: "baseline",
           justifyContent: "space-between",
-          gap: "var(--k-space-3)",
+          gap: "var(--k-space-2) var(--k-space-3)",
           marginBottom: "var(--k-space-3)",
         }}
       >
         <h2 id="timeline-heading">Execution timeline</h2>
-        <span className="k-xs k-faint">
-          {connected ? "Live · streaming" : "Reconnecting"} · {events.length}{" "}
-          {events.length === 1 ? "event" : "events"}
+        <span
+          className="k-xs"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            color: connected ? "var(--k-risk-low)" : "var(--k-risk-med)",
+          }}
+        >
+          <Icon name={connected ? "activity" : "pending"} />
+          {connected ? "Live · streaming" : "Disconnected · reconnecting"} ·{" "}
+          {events.length} {events.length === 1 ? "event" : "events"}
         </span>
       </header>
 
+      {!connected && events.length > 0 && (
+        <p
+          role="status"
+          className="k-xs"
+          style={{
+            margin: "0 0 var(--k-space-2)",
+            padding: "4px 8px",
+            borderRadius: "var(--k-radius-sm)",
+            border: "1px solid var(--k-border)",
+            background: "var(--k-surface-sunken)",
+            color: "var(--k-risk-med)",
+          }}
+        >
+          Live updates disconnected — showing {events.length} stored/retained{" "}
+          {events.length === 1 ? "event" : "events"} while reconnecting.
+        </p>
+      )}
+
       {events.length === 0 ? (
         <p className="k-sm k-muted" style={{ margin: 0 }}>
-          No events yet. Start a loop run to watch detection, diagnosis,
-          validation, repair and verification arrive here as they happen.
+          {connected
+            ? "No events yet. Start a loop run to watch detection, diagnosis, validation, repair and verification arrive here as they happen."
+            : "No events recorded yet and live stream is disconnected (reconnecting automatically). Stored events appear when an incident is selected."}
         </p>
       ) : (
         <ol
@@ -94,7 +123,7 @@ export function Timeline({
               key={`${event.seq}|${event.at}`}
               style={{
                 display: "grid",
-                gridTemplateColumns: "76px 16px 1fr",
+                gridTemplateColumns: "72px 16px minmax(0, 1fr)",
                 gap: "var(--k-space-3)",
                 alignItems: "start",
                 padding: "7px 0",
@@ -117,7 +146,7 @@ export function Timeline({
               >
                 <Icon name={STATUS_ICON[event.status] ?? "info"} />
               </span>
-              <span>
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                 <span className="k-mono-sm" style={{ color: "var(--k-text-muted)" }}>
                   {event.stage}
                 </span>{" "}

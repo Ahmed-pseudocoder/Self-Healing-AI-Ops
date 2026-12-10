@@ -740,7 +740,7 @@ async def llm_calls(
             confidence=diagnosis.get("confidence"),
             approved=bool(rca.get("approved")),
             approved_action=rca.get("approved_action"),
-            rejection_reasons=list(validation.get("reasons") or []),
+            rejection_reasons=list(validation.get("rejection_reasons") or []),
             evidence_cited=list(diagnosis.get("evidence_ids") or []),
             error=str(rca.get("error", "") or ""),
         ))

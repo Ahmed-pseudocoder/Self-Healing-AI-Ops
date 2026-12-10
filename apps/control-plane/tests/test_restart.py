@@ -97,6 +97,35 @@ def test_an_approval_from_another_day_with_the_same_id_does_not_count(
     assert store.rows["INC-204636"]["status"] == "ESCALATED"
 
 
+def test_an_approval_that_never_ran_is_not_recorded_as_approved(tmp_path: Path) -> None:
+    """approve() audits "approved" BEFORE start(); when start() raises it
+    re-parks the plan and audits "approval_not_run". Settling on any
+    "approved" called that APPROVED after a restart: no fix, record says one."""
+    runner, store = a_runner(tmp_path, parked_row())
+    audit_at(runner, LATER, "approved", incident_id="INC-204636", actor="operator")
+    audit_at(runner, LATER, "approval_not_run", incident_id="INC-204636",
+             reason="NoBaselineError: no baseline")
+
+    runner.recover()
+
+    assert store.rows["INC-204636"]["status"] == "AWAITING_APPROVAL"
+    assert runner.awaiting() == ["INC-204636"]
+
+
+def test_a_rejection_after_a_failed_approval_wins(tmp_path: Path) -> None:
+    runner, store = a_runner(tmp_path, row("AWAITING_APPROVAL"))
+    audit_at(runner, LATER, "approved", incident_id="INC-204636", actor="operator")
+    audit_at(runner, LATER, "approval_not_run", incident_id="INC-204636", reason="x")
+    audit_at(runner, LATER, "rejected", incident_id="INC-204636", actor="operator",
+             reason="not now")
+
+    runner.recover()
+
+    saved = store.rows["INC-204636"]
+    assert saved["status"] == "ESCALATED"
+    assert saved["escalation_reason"] == "rejected by operator: not now"
+
+
 def test_a_parked_plan_nobody_decided_lapses_and_says_so(tmp_path: Path) -> None:
     runner, store = a_runner(tmp_path, row("AWAITING_APPROVAL"))
 
@@ -154,6 +183,22 @@ async def test_a_parked_plan_is_still_waiting_after_a_restart_and_can_be_approve
         rca={"kept": "every other field survives"}, diagnosed_by="llm_rca")
     assert store.rows["INC-204636"]["status"] == "APPROVED"
     assert "INC-FIX" in store.rows["INC-204636"]["outcome"]
+
+
+def test_a_restored_plan_rejected_is_escalated_in_the_store(tmp_path: Path) -> None:
+    """A restored plan's incident is only in the store, not in memory. Reject
+    used to look in memory alone, drop the plan and leave the row saying
+    AWAITING_APPROVAL until the next restart settled it."""
+    runner, store = a_runner(tmp_path, parked_row())
+    runner.recover()
+
+    runner.reject("INC-204636", "the threshold change looks deliberate")
+
+    assert runner.awaiting() == []
+    saved = store.rows["INC-204636"]
+    assert saved["status"] == "ESCALATED"
+    assert saved["escalation_reason"] == (
+        "rejected by operator: the threshold change looks deliberate")
 
 
 def test_a_restored_deterministic_plan_is_re_derived_without_the_llm(tmp_path: Path) -> None:
@@ -364,6 +409,22 @@ def test_a_late_settle_leaves_this_process_s_own_plan_and_run_alone(
     assert store.rows["INC-RUNNING"]["status"] == "DETECTED"
 
 
+def test_a_late_settle_leaves_a_run_this_process_finished_alone(
+    tmp_path: Path,
+) -> None:
+    """The worker frees the slot before the store hears the final status. A
+    settle in that gap saw a foreign RUNNING row and overwrote it ESCALATED."""
+    runner, store = a_runner(tmp_path, row("RUNNING", "INC-DONE"))
+    done = loop.Incident(incident_id="INC-DONE", project="simple-rag")
+    done.status = loop.IncidentStatus.RESOLVED
+    runner._incidents["INC-DONE"] = done  # in memory, store not yet written
+
+    runner.settle()
+
+    assert store.rows["INC-DONE"]["status"] == "RUNNING"
+    assert not any(r.get("event") == "run_not_finished" for r in runner.audit.rows())
+
+
 # --- wiring -----------------------------------------------------------------
 
 
@@ -412,3 +473,25 @@ def test_an_incident_id_does_not_repeat_on_another_day() -> None:
     tuesday = new_incident_id(datetime(2026, 11, 17, 20, 46, 36, tzinfo=UTC))
     assert monday == "INC-20261116-204636"
     assert monday != tuesday
+
+
+def test_a_declared_prompt_dir_with_no_captured_text_refuses_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Absent, the loop fell back to the rerank threshold and the prompt
+    builder crashed with AttributeError on a float. None reaches the
+    builder's own refusal, which is an ActionError the loop escalates."""
+    from kavach.executor.config_rollback import ActionError
+    from kavach.executor.prompt_rollback import build_rollback_for_prompt_regression
+
+    runner, _ = a_runner(tmp_path)
+    monkeypatch.setattr(runner, "manifest", lambda: SimpleNamespace(
+        llm=None, versioned_paths={"prompts": "./prompts"}))
+    monkeypatch.setattr(runner, "baseline", lambda: (0.35, "test"))
+    monkeypatch.setattr(runner, "baseline_doc", lambda: {})
+
+    values = runner.repair_values()
+    assert "rollback_prompt" in values and values["rollback_prompt"] is None
+    with pytest.raises(ActionError):
+        build_rollback_for_prompt_regression(
+            "INC-1", None, values["rollback_prompt"])  # type: ignore[arg-type]

@@ -5,7 +5,14 @@
 have all 30 frames.
 - The three Gemini-served models are still missing 31 frames between them, because the Gemini API
   answered HTTP 503 ("overloaded") on every attempt of both passes.
-- Those rows are marked partial. **Open:** retry them later, or report them as partial.
+- **They can no longer be filled.** The frames are replayed from Kavach's incident store, and that
+  store was lost when the laptop was formatted (December 2026). The answers already recorded here
+  are unaffected.
+- **Owner's decision, 2026-12-07:**
+  - All three Gemini-served rows stay in the results, **marked partial** with their real counts
+    (gemma-4-31b 26/30, gemma-4-26b 25/30, gemini-3.6-flash 8/30).
+  - The study will be **run a second time on a new frame set, for all 12 models**, so the paper has
+    two independent runs. This run becomes run 1.
 
 **Scope:** A separate study. **No number in `REPORT_DRAFT.md` changes.** Nothing is executed and
 the target is not touched (see Design).
@@ -107,7 +114,8 @@ The output cap is each provider's row in `kavach/llm/providers.py`. It is **not 
 model**. Result 3 measures what that cost.
 
 The plan named `gemini-3.8-flash` as the ceiling model. The run uses `gemini-3.6-flash`, and why it
-was changed is not recorded. **Open:** confirm which one the paper should report.
+was changed is not recorded. The paper reports `gemini-3.6-flash`, the model that ran, marked
+partial (owner's decision, 2026-12-07).
 
 ## Results
 
@@ -140,8 +148,8 @@ Frames the Gemini API never answered, after two passes of 3 attempts each:
 | gemma-4-26b-a4b | 5 | `F07` ×2; `F01`, `F02`, `F06` (1 each) |
 | gemini-3.6-flash | 22 | `F08` ×6, `F02` ×5, `F07` ×5, `F01` ×3, `F06` ×3 |
 
-The three Gemini models cannot be compared on equal terms with the others until these are filled.
-gemini-3.6-flash, with 8 of 30, should not be reported as a full row.
+The three Gemini models therefore cannot be compared on equal terms with the others. All three are reported as partial, with these counts. They can no longer be filled (see Status);
+run 2 asks a new frame set instead.
 
 ### Result 1: no wrong diagnosis was approved
 

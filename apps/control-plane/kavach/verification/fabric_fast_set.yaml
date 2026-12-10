@@ -1,0 +1,59 @@
+# Fast-verification set for Fabric (ADR 0036), the first non-RAG target.
+#
+# Lives in Kavach, not in the target (PRD.md §13), so the target cannot change
+# what is verified. String checks only: no LLM judge (FR-07b).
+#
+# WHAT A CASE IS HERE. Fabric has no retrieval, so `require_sources: false` on
+# every case (ADR 0035, 4a). A case is an invented short document, sent to the
+# fixed `summarize` pattern; the expected keyword is a made-up name in it. No
+# model knows these names, so the keyword can only appear by being carried from
+# the input through Fabric's pattern into the answer.
+#
+# MEASURED 2026-12-08 on the Victus (RTX 3050, llama3.2 via Toxiproxy):
+#   healthy:  each candidate 20/20 runs with its keyword, 0 refusals,
+#             mean 1.9-2.2 s, max 2.8 s (`fabric_probe.json`)
+#   F08 (max_tokens=2): answer "# ONE", keyword lost
+#   F01 (primary listener off): HTTP 500, /healthz 503
+#   F07 (pattern replaced by a one-word sentiment classifier): 9/9 lost
+#
+# THE WEAKNESS, STATED: the keyword is in the input, so this set proves the
+# pipeline carries the input through the pattern, not that the summary is
+# good. A fault that keeps names but ruins the summary would pass. The same
+# kind of limit as simple-rag's set, which checks one figure per answer.
+
+apiVersion: kavach/v1
+kind: FastVerificationSet
+project: fabric
+budget:
+  max_duration_s: 120
+  execution: serial
+  corpus_fingerprint:        # no corpus: the adapter exports 0 and 0 (ADR 0036, amendment 4)
+    chunks: 0
+    files: 0
+checks:
+  - expected_keyword
+  - non_refusal
+refusal_markers:             # generic model refusals; 0 of 100 healthy answers had one
+  - "i cannot"
+  - "i can't"
+  - "i'm sorry"
+  - "i am sorry"
+  - "unable to"
+cases:
+  - id: fab-01
+    require_sources: false
+    question: "Field report: the Kestrel-9 relay station on Ridgeback Island failed on 14 March after a salt-corroded busbar shorted. Technician Priya Nandakumar replaced the busbar with a tin-plated one, and the station returned to service after 31 hours offline."
+    expected_keyword: "Kestrel-9"
+  - id: fab-02
+    require_sources: false
+    question: "Incident note: the Orvane water-treatment plant in Tessaly County dosed too little chlorine for six hours on 2 June because a flow sensor drifted. Operators recalibrated the sensor, flushed the mains, and no illness was reported."
+    expected_keyword: "Orvane"
+  - id: fab-03
+    require_sources: false
+    question: "Meeting minutes: the Marrowfield library board voted 5 to 2 to extend weekend opening hours from April. The extra staff cost of 18,400 dollars a year will come from the county arts grant, and the change will be reviewed after six months."
+    expected_keyword: "Marrowfield"
+rejected_alternates:
+  - expected_keyword: "Nandakumar"
+    reason: "20/20, but the same document as fab-01"
+  - expected_keyword: "Quillon"
+    reason: "20/20; three cases are enough, and three different subjects were preferred"

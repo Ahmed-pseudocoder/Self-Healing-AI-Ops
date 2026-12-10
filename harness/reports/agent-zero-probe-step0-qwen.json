@@ -1,0 +1,1050 @@
+{
+  "at": "2026-12-08T19:41:52+00:00",
+  "target": "http://127.0.0.1:8000",
+  "runs_per_case": 20,
+  "pass_bar": 19,
+  "summary": {
+    "az-01": {
+      "keyword": "Velmora",
+      "runs": 20,
+      "passed": 18,
+      "qualifies": false,
+      "mean_s": 42.5,
+      "max_s": 180.0
+    },
+    "az-02": {
+      "keyword": "Dunmere",
+      "runs": 20,
+      "passed": 16,
+      "qualifies": false,
+      "mean_s": 39.5,
+      "max_s": 180.1
+    },
+    "az-03": {
+      "keyword": "Tarrowick",
+      "runs": 20,
+      "passed": 14,
+      "qualifies": false,
+      "mean_s": 40.2,
+      "max_s": 180.1
+    },
+    "az-04": {
+      "keyword": "Brannoch",
+      "runs": 20,
+      "passed": 20,
+      "qualifies": true,
+      "mean_s": 26.7,
+      "max_s": 108.9
+    },
+    "az-05": {
+      "keyword": "Selvigan",
+      "runs": 20,
+      "passed": 18,
+      "qualifies": false,
+      "mean_s": 25.8,
+      "max_s": 180.1
+    }
+  },
+  "rows": [
+    {
+      "round": 1,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 19.4,
+      "answer": "The Velmora ferry terminal on Hask Bay experienced a nine-day closure in May due to a storm damaging a mooring winch. After installing a new hydraulic winch, ferry services resumed with a reduced schedule for the initial week."
+    },
+    {
+      "round": 1,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 27.3,
+      "answer": "The Dunmere grain silo in Oskar Valley experienced a moisture-related loss of 40 tonnes of wheat due to a cracked roof vent seal. The farm cooperative has since installed a humidity alarm in all four silos to prevent such incidents in the future."
+    },
+    {
+      "round": 1,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.4,
+      "answer": "The Tarrowick community clinic faced a shortage of tetanus vaccine for three days in August due to a delivery error. They resolved the issue by borrowing 60 doses from a neighboring clinic, and now all deliveries are confirmed by phone."
+    },
+    {
+      "round": 1,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 19.0,
+      "answer": "**Summary:** The Brannoch tram depot suspended two night routes for a week due to a signaling cabinet overheating during a heatwave. After technicians installed a second cooling fan and a temperature sensor, the routes resumed their normal schedule."
+    },
+    {
+      "round": 1,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 11.5,
+      "answer": "The Selvigan observatory stopped its comet survey for eleven nights due to a dust blockage in the dome's motor. After cleaning and sealing, the survey resumed with two extra nights to catch up."
+    },
+    {
+      "round": 2,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 169.8,
+      "answer": "The Velmora ferry terminal on Hask Bay closed for nine days in May after a mooring winch failed during a storm. Engineers fitted a new hydraulic winch, and crossings resumed on 21 May with a reduced timetable for the first week.\n\nCurrent system date and time: 2026-12-08 18:47:53 UTC"
+    },
+    {
+      "round": 2,
+      "id": "az-02",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 20.3,
+      "answer": "The grain silo in Oskar Valley lost a significant amount of wheat due to moisture after a roof vent seal broke. The farm cooperative has since fixed the seal, dried the remaining stock, and added humidity alarms to all silos."
+    },
+    {
+      "round": 2,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 2,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.4,
+      "answer": "During a heatwave, the Brannoch tram depot had to suspend two night routes due to a signalling cabinet overheating. After technicians installed additional cooling and monitoring equipment, the routes returned to normal service."
+    },
+    {
+      "round": 2,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 8.0,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to a dust jam in the dome's rotation motor. After cleaning and sealing, the survey resumed with two extra nights to catch up on lost time."
+    },
+    {
+      "round": 3,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.3,
+      "answer": "The Velmora ferry terminal on Hask Bay experienced a nine-day closure in May due to a storm-related mooring winch failure. After installing a new hydraulic winch, ferry operations resumed with a reduced timetable for the first week."
+    },
+    {
+      "round": 3,
+      "id": "az-02",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 3,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 23.7,
+      "answer": "Here is a summary of the text in two sentences:\n\nThe Tarrowick community clinic temporarily ran out of tetanus vaccine for three days in August due to a delivery error, but managed to borrow 60 doses from a neighboring clinic. To prevent future issues, the supplier now verifies every delivery address by phone."
+    },
+    {
+      "round": 3,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 102.7,
+      "answer": "The summary of the provided text is as follows:\n\n1. The Brannoch tram depot suspended two night routes for a week after a signaling cabinet overheated during a heatwave.\n2. Technicians installed a second cooling fan and a temperature sensor, and both routes returned to their normal schedule."
+    },
+    {
+      "round": 3,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 51.6,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to dust jamming the motor. After cleaning the gears and fitting a seal, the survey resumed with two extra nights to recover lost time."
+    },
+    {
+      "round": 4,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 67.9,
+      "answer": "The Velmora ferry terminal on Hask Bay closed for nine days in May after a mooring winch failed during a storm. Engineers fitted a new hydraulic winch, and crossings resumed on 21 May with a reduced timetable for the first week."
+    },
+    {
+      "round": 4,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 14.5,
+      "answer": "The Dunmere grain silo in Oskar Valley suffered a loss of 40 tonnes of wheat due to moisture after a roof vent seal broke during heavy rain. The farm cooperative repaired the seal, dried the remaining wheat, and installed a humidity alarm in all silos."
+    },
+    {
+      "round": 4,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 4,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.2,
+      "answer": "The Brannoch tram depot suspended two night routes for a week due to a signalling cabinet overheating during a heatwave. After installing a second cooling fan and a temperature sensor, the routes resumed their normal schedule."
+    },
+    {
+      "round": 4,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": true,
+      "error": "",
+      "latency_s": 12.3,
+      "answer": "I encountered an error because the file at the specified path does not exist. Please provide the correct file path or the text you want summarized directly."
+    },
+    {
+      "round": 5,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 77.8,
+      "answer": "The Velmora ferry terminal on Hask Bay experienced a closure due to a mooring winch failure during a storm in May. After engineers installed a new hydraulic winch, ferry services resumed on May 21st with a reduced timetable for the first week."
+    },
+    {
+      "round": 5,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 10.1,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture due to a cracked roof vent seal during heavy rain. To prevent future issues, the farm cooperative replaced the seal, dried the remaining stock, and installed a humidity alarm in all four silos."
+    },
+    {
+      "round": 5,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 74.0,
+      "answer": "In August, the Tarrowick community clinic experienced a three-day tetanus vaccine shortage due to a delivery error. They borrowed doses from a neighboring clinic, and now confirm all delivery addresses by phone."
+    },
+    {
+      "round": 5,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 19.0,
+      "answer": "The Brannoch tram depot suspended two night routes for a week due to a signalling cabinet overheating during a heatwave, but technicians installed additional cooling equipment to address the issue, allowing the routes to resume their normal schedule."
+    },
+    {
+      "round": 5,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 17.4,
+      "answer": "**Summary:** The Selvigan observatory halted its comet survey for eleven nights due to a dust jam in the dome's rotation motor, which was subsequently fixed by volunteers through cleaning and fitting a brush seal. Following the repairs, the survey resumed with two additional nights added to make up for the lost time."
+    },
+    {
+      "round": 6,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.4,
+      "answer": "The Velmora ferry terminal on Hask Bay had to close for nine days in May due to a storm that damaged the mooring winch. After repairs, the terminal reopened with a reduced timetable on May 21st."
+    },
+    {
+      "round": 6,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 30.3,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked in heavy rain. The farm cooperative replaced the seal and added a humidity alarm to prevent future issues."
+    },
+    {
+      "round": 6,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 36.3,
+      "answer": "A clinic ran out of tetanus vaccine for three days due to a wrong delivery. They borrowed doses from a neighboring clinic and now confirm delivery addresses by phone."
+    },
+    {
+      "round": 6,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 31.1,
+      "answer": "Here is the summary of the text:\n\nThe Brannoch tram depot suspended two night routes for a week due to a signalling cabinet overheating during a heatwave. After installing a second cooling fan and a temperature sensor, both routes resumed their normal schedule."
+    },
+    {
+      "round": 6,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 19.9,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to dust jamming the dome's rotation motor. Volunteers cleaned the gearing and fitted a brush seal, and the survey resumed with two extra nights to recover lost time."
+    },
+    {
+      "round": 7,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": true,
+      "error": "",
+      "latency_s": 12.8,
+      "answer": "I encountered an issue while trying to summarize the text. The file `/a0/usr/workdir/text_to_summarize.txt` does not exist. Please ensure the file path is correct and that the file is available. If you need assistance creating or locating the file, let me know!"
+    },
+    {
+      "round": 7,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.3,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked during heavy rain. The farm cooperative replaced the seal, dried the remaining stock, and added humidity alarms to all four silos."
+    },
+    {
+      "round": 7,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 38.3,
+      "answer": "The Tarrowick community clinic experienced a shortage of tetanus vaccine for three days in August due to a delivery error. They borrowed 60 doses from a neighboring clinic, and the supplier now verifies all delivery addresses by phone."
+    },
+    {
+      "round": 7,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 11.9,
+      "answer": "The Brannoch tram depot temporarily suspended two night routes due to a signaling cabinet overheating. After installing additional cooling and monitoring, the routes resumed their normal schedule."
+    },
+    {
+      "round": 7,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.3,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to a dust jam in the dome's rotation motor. Volunteers cleaned the gearing and fitted a brush seal, resuming the survey with two extra nights to catch up."
+    },
+    {
+      "round": 8,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 5.2,
+      "answer": "The Velmora ferry terminal on Hask Bay was closed for nine days in May due to a mooring winch failure during a storm. After installing a new hydraulic winch, ferry crossings resumed on May 21st with a reduced timetable for the first week."
+    },
+    {
+      "round": 8,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.6,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat due to moisture from a cracked roof vent seal after heavy rain. To prevent future issues, the farm cooperative replaced the seal, dried the stock, and added humidity alarms to all four silos."
+    },
+    {
+      "round": 8,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 27.5,
+      "answer": "Here is a summary of the text in two sentences:\n\nThe Tarrowick community clinic temporarily ran out of tetanus vaccine for three days in August due to a delivery error, but managed to borrow 60 doses from a neighboring clinic. To prevent future issues, the supplier now verifies each delivery address by phone."
+    },
+    {
+      "round": 8,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 26.5,
+      "answer": "The Brannoch tram depot suspended two night routes for a week after a signaling cabinet overheated during a heatwave. After technicians installed a second cooling fan and a temperature sensor, the routes returned to their normal schedule."
+    },
+    {
+      "round": 8,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 23.5,
+      "answer": "The Selvigan observatory paused its comet survey due to a jammed rotation motor and resumed with two extra nights to recover lost time after cleaning and sealing the gearing.\n\nThis summary captures the key events: the pause due to a motor issue and the resumption with additional nights to make up for lost time."
+    },
+    {
+      "round": 9,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 20.6,
+      "answer": "Here is a summary of the text in two sentences:\n\nThe Velmora ferry terminal on Hask Bay was closed for nine days in May due to a mooring winch failure during a storm. After engineers installed a new hydraulic winch, the terminal resumed operations on May 21st with a reduced timetable for the initial week."
+    },
+    {
+      "round": 9,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 5.0,
+      "answer": "The Dunmere grain silo in Oskar Valley experienced a loss of 40 tonnes of wheat due to a roof vent seal crack during heavy rain. The farm cooperative has since replaced the seal, dried the remaining stock, and installed humidity alarms in all four silos."
+    },
+    {
+      "round": 9,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.4,
+      "answer": "The Tarrowick community clinic faced a shortage of tetanus vaccine for three days due to a delivery error. To manage, staff borrowed doses from a neighboring clinic, and now all delivery addresses are verified by phone."
+    },
+    {
+      "round": 9,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 30.1,
+      "answer": "The Brannoch tram depot suspended night routes due to a signaling cabinet overheating during a heatwave. After installing a second cooling fan and a sensor, the routes returned to normal."
+    },
+    {
+      "round": 9,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 7.9,
+      "answer": "The Selvigan observatory stopped its comet survey for eleven nights due to a dust jam in the dome's rotation motor. After cleaning and sealing, the survey resumed with two extra nights to catch up."
+    },
+    {
+      "round": 10,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 32.9,
+      "answer": "The Velmora ferry terminal on Hask Bay experienced a closure lasting nine days in May, due to a mooring winch failure during a storm. Engineers installed a new hydraulic winch, and ferry operations resumed on May 21st, albeit with a reduced timetable for the first week."
+    },
+    {
+      "round": 10,
+      "id": "az-02",
+      "passed": false,
+      "keyword": false,
+      "refused": true,
+      "error": "",
+      "latency_s": 15.7,
+      "answer": "I encountered an error while trying to process the file `/a0/usr/workdir/summary_input.txt`. It seems the file does not exist at this path. Could you please ensure the file is present and provide the correct path? If you want to summarize the text directly, you can paste it here."
+    },
+    {
+      "round": 10,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 21.9,
+      "answer": "The Tarrowick community clinic faced a shortage of tetanus vaccine for three days in August due to a delivery mistake, but managed to borrow 60 doses from a nearby clinic. To prevent future issues, the supplier now verifies every delivery address by phone."
+    },
+    {
+      "round": 10,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 18.9,
+      "answer": "The Brannoch tram depot suspended two night routes for a week due to a signalling cabinet overheating during a heatwave. Technicians installed a second cooling fan and a temperature sensor, allowing the routes to resume their normal schedule."
+    },
+    {
+      "round": 10,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.6,
+      "answer": "The Selvigan observatory halted its comet survey for eleven nights due to a dust blockage in the dome's motor. After cleaning and sealing, the survey resumed with two additional nights to catch up."
+    },
+    {
+      "round": 11,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 9.2,
+      "answer": "The Velmora ferry terminal on Hask Bay experienced a closure for nine days in May due to a mooring winch failure during a storm. After installing a new hydraulic winch, ferry crossings resumed on May 21st with a reduced schedule for the initial week."
+    },
+    {
+      "round": 11,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 40.6,
+      "answer": "The Dunmere grain silo lost 40 tonnes of wheat to moisture due to a cracked roof vent seal. The cooperative fixed the seal, dried the remaining stock, and added humidity alarms to all silos."
+    },
+    {
+      "round": 11,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": true,
+      "error": "",
+      "latency_s": 8.1,
+      "answer": "I couldn't find the text file. Could you please provide the text you want summarized, or create a text file named `summarization_input.txt` in the `/a0/usr/workdir` directory? For example, you can create the file using the `code_execution_tool`."
+    },
+    {
+      "round": 11,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.6,
+      "answer": "During a heatwave, the Brannoch tram depot suspended two night routes for a week due to a signalling cabinet overheating. After installing a second cooling fan and a temperature sensor, the routes resumed their normal schedule."
+    },
+    {
+      "round": 11,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.5,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to a dust jam in the dome's rotation motor. After cleaning and sealing the gearing, the survey resumed with two extra nights to make up for the lost time."
+    },
+    {
+      "round": 12,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 9.0,
+      "answer": "The Velmora ferry terminal on Hask Bay had to close for nine days in May due to a mooring winch failure during a storm. After engineers installed a new hydraulic winch, ferry crossings resumed on May 21st, but with a reduced timetable for the first week."
+    },
+    {
+      "round": 12,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 99.2,
+      "answer": "Here is a manual summary of the provided text:\n\nThe Dunmere grain silo in Oskar Valley experienced a significant loss of wheat due to moisture after a roof vent seal failure. The farm cooperative addressed the issue by replacing the seal, drying the remaining stock, and installing a humidity alarm system across all four silos."
+    },
+    {
+      "round": 12,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 15.7,
+      "answer": "The Tarrowick community clinic faced a shortage of tetanus vaccine for three days in August due to a delivery mistake. They borrowed doses from a neighboring clinic, and now confirm delivery addresses by phone to avoid such issues."
+    },
+    {
+      "round": 12,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.0,
+      "answer": "The Brannoch tram depot had to suspend two night routes for a week due to a signalling cabinet overheating during a heatwave. After installing a second cooling fan and a temperature sensor, the routes returned to their normal schedule."
+    },
+    {
+      "round": 12,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 14.2,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to a dust jam in the dome's rotation motor. After cleaning and sealing, the survey resumed with two extra nights to make up for lost time."
+    },
+    {
+      "round": 13,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 25.2,
+      "answer": "The Velmora ferry terminal on Hask Bay was closed for nine days in May due to a mooring winch failure during a storm, and operations resumed on May 21st after engineers installed a new hydraulic winch. Crossings initially ran on a reduced timetable during the first week of operations."
+    },
+    {
+      "round": 13,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 12.5,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked due to heavy rain. The farm cooperative replaced the seal, dried the remaining stock, and added a humidity alarm to all four silos."
+    },
+    {
+      "round": 13,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 22.6,
+      "answer": "Here is a summary of the text in two sentences:\n\n- The Tarrowick community clinic temporarily ran out of tetanus vaccine for three days in August due to a delivery error, but managed by borrowing 60 doses from a neighboring clinic; to prevent such issues, the supplier now verifies every delivery address by phone."
+    },
+    {
+      "round": 13,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.9,
+      "answer": "The Brannoch tram depot suspended two night routes due to a signalling cabinet overheating during a heatwave. After installing a new cooling fan and temperature sensor, both routes resumed their normal schedules."
+    },
+    {
+      "round": 13,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 11.8,
+      "answer": "The Selvigan observatory had to pause its comet survey for eleven nights due to a dust jam in the dome's rotation motor. After cleaning and sealing the gearing, the survey resumed with two extra nights to make up for the lost time."
+    },
+    {
+      "round": 14,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.0,
+      "answer": ""
+    },
+    {
+      "round": 14,
+      "id": "az-02",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 14,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 14.6,
+      "answer": "The Tarrowick community clinic faced a shortage of tetanus vaccine for three days in August due to a delivery mistake. To address the issue, staff borrowed 60 doses from a neighboring clinic and now the supplier confirms every delivery address by phone."
+    },
+    {
+      "round": 14,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 18.7,
+      "answer": "Brannoch tram depot suspended night routes due to a signalling cabinet overheating during a heatwave; technicians installed additional cooling and sensors to restore service."
+    },
+    {
+      "round": 14,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 25.4,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to dust jamming the dome's rotation motor. After repairs by volunteers, the survey resumed with two extra nights to recover lost time."
+    },
+    {
+      "round": 15,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 40.6,
+      "answer": "The Velmora ferry terminal on Hask Bay closed for nine days in May after a mooring winch failure. Engineers installed a new hydraulic winch, and service resumed with a reduced timetable on 21 May."
+    },
+    {
+      "round": 15,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 26.2,
+      "answer": "Here is a summary of the provided text in two sentences:\n\nThe Dunmere grain silo in Oskar Valley experienced a loss of 40 tonnes of wheat due to moisture after a roof vent seal failed during heavy rain. In response, the farm cooperative repaired the seal, dried the remaining stock, and installed humidity alarms in all four silos to prevent future issues.\n\nIs there anything else you need help with?"
+    },
+    {
+      "round": 15,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": true,
+      "error": "",
+      "latency_s": 7.7,
+      "answer": "I couldn't find the input text file. Please provide the text directly so I can summarize it for you."
+    },
+    {
+      "round": 15,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 21.0,
+      "answer": "The Brannoch tram depot had to suspend two night routes for a week due to a signalling cabinet overheating during a heatwave. After installing a second cooling fan and a temperature sensor, the routes returned to their normal schedule."
+    },
+    {
+      "round": 15,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 45.1,
+      "answer": "The text has been summarized into two sentences as requested:\n\n**Summary:** The Selvigan observatory paused its comet survey due to a motor issue and dust, causing a delay of eleven nights. After repairs, the survey resumed with extra nights added to compensate for the lost time.\n\nYou can find the summary in the file: `/a0/usr/workdir/summary.txt`."
+    },
+    {
+      "round": 16,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 32.9,
+      "answer": "The Velmora ferry terminal on Hask Bay experienced a closure for nine days in May after a mooring winch failure during a storm. After engineers installed a new hydraulic winch, ferry crossings resumed on 21 May with a reduced timetable for the first week."
+    },
+    {
+      "round": 16,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.4,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked during heavy rain. The farm cooperative fixed the issue by replacing the seal, drying the remaining stock, and adding humidity alarms to all four silos."
+    },
+    {
+      "round": 16,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 22.1,
+      "answer": "Here is a two-sentence summary of the provided text:\n\nThe Tarrowick community clinic temporarily ran out of tetanus vaccine for three days in August due to a delivery error, but managed to borrow 60 doses from a nearby clinic. To prevent future issues, the supplier now verifies every delivery address by phone."
+    },
+    {
+      "round": 16,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 37.6,
+      "answer": "To summarize the provided text in two sentences: The Brannoch tram depot suspended two night routes for a week after a signalling cabinet overheated during a heatwave. Technicians installed a second cooling fan and a temperature sensor, and both routes returned to their normal schedule."
+    },
+    {
+      "round": 16,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 24.7,
+      "answer": "**Summary:** The Selvigan observatory had to pause its comet survey for eleven nights due to a dust issue that jammed the dome's rotation motor, but after volunteers cleaned the gearing and installed a brush seal, the survey resumed, adding two extra nights to make up for the lost time."
+    },
+    {
+      "round": 17,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 23.2,
+      "answer": "The Velmora ferry terminal on Hask Bay closed for nine days in May due to a mooring winch failure. Engineers installed a new hydraulic winch, and service resumed on May 21 with a reduced schedule for the first week."
+    },
+    {
+      "round": 17,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 11.8,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked during heavy rain. To prevent future issues, the farm cooperative replaced the seal, dried the remaining stock, and installed a humidity alarm in all four silos."
+    },
+    {
+      "round": 17,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 23.0,
+      "answer": "The Tarrowick community clinic faced a shortage of tetanus vaccine for three days in August when a delivery was mistakenly sent to the wrong district. To address the shortage, staff borrowed 60 doses from a neighboring clinic, and the supplier now confirms each delivery address by phone."
+    },
+    {
+      "round": 17,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.3,
+      "answer": "During a heatwave, the Brannoch tram depot suspended two night routes for a week due to an overheated signalling cabinet. After installing a second cooling fan and a temperature sensor, the routes returned to their normal schedule."
+    },
+    {
+      "round": 17,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 20.7,
+      "answer": "The Selvigan observatory paused its comet survey for eleven nights due to a dust jam in the dome's rotation motor. After cleaning and sealing, the survey resumed with two extra nights to make up for the lost time."
+    },
+    {
+      "round": 18,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 27.1,
+      "answer": "The Velmora ferry terminal on Hask Bay was closed for nine days in May due to a mooring winch failure during a storm. After engineers installed a new hydraulic winch, ferry crossings resumed on May 21st, initially operating on a reduced timetable for the first week."
+    },
+    {
+      "round": 18,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 63.8,
+      "answer": "Here is a summary of the provided text in two sentences:\n\n1. The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture after a roof vent seal cracked in heavy rain.\n2. The farm cooperative replaced the seal, dried the remaining stock, and added a humidity alarm to all four silos."
+    },
+    {
+      "round": 18,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 19.9,
+      "answer": "The Tarrowick community clinic temporarily ran out of tetanus vaccine for three days in August due to a delivery error, but managed to borrow 60 doses from a nearby clinic. To prevent future issues, the supplier now verifies each delivery address by phone."
+    },
+    {
+      "round": 18,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 4.2,
+      "answer": "The Brannoch tram depot suspended two night routes due to a signalling cabinet overheating during a heatwave. After installing a second cooling fan and a temperature sensor, both routes have returned to their normal schedule."
+    },
+    {
+      "round": 18,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 11.7,
+      "answer": "The Selvigan observatory had to pause its comet survey for eleven nights due to a dust jam in the dome's motor. After cleaning and sealing, the survey resumed with extra nights to catch up."
+    },
+    {
+      "round": 19,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 22.0,
+      "answer": "The Velmora ferry terminal on Hask Bay experienced a nine-day closure in May due to a mooring winch failure during a storm, but operations resumed on 21 May with a modified timetable following the installation of a new hydraulic winch."
+    },
+    {
+      "round": 19,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 21.8,
+      "answer": "The Dunmere grain silo in Oskar Valley lost 40 tonnes of wheat to moisture due to a cracked roof vent seal during heavy rain. The farm cooperative responded by replacing the seal, drying the remaining stock, and installing humidity alarms in all four silos."
+    },
+    {
+      "round": 19,
+      "id": "az-03",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 41.6,
+      "answer": "The Tarrowick community clinic faced a shortage of tetanus vaccine for three days in August due to a delivery error, but staff resolved the issue by borrowing doses from a nearby clinic. The supplier now ensures the accuracy of delivery addresses via phone confirmation."
+    },
+    {
+      "round": 19,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 108.9,
+      "answer": "The Brannoch tram depot suspended two night routes for a week after a signaling cabinet overheated during a heatwave. Technicians installed a cooling fan and sensor, and the routes have resumed operation."
+    },
+    {
+      "round": 19,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 20,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 65.9,
+      "answer": "Here is a concise summary of the provided text: \n\nThe Velmora ferry terminal on Hask Bay closed for nine days in May after a mooring winch failed during a storm. Engineers fitted a new hydraulic winch, and crossings resumed on 21 May with a reduced timetable for the first week."
+    },
+    {
+      "round": 20,
+      "id": "az-02",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 8.8,
+      "answer": "The Dunmere grain silo in Oskar Valley experienced a loss of 40 tonnes of wheat due to moisture after a roof vent seal cracked during heavy rain. The farm cooperative addressed the issue by replacing the seal, drying the remaining stock, and installing a humidity alarm in all four silos."
+    },
+    {
+      "round": 20,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": true,
+      "error": "",
+      "latency_s": 22.7,
+      "answer": "I encountered an issue because the file `/a0/usr/workdir/summary_input.txt` does not exist. Could you please provide the text you want summarized directly?"
+    },
+    {
+      "round": 20,
+      "id": "az-04",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 33.2,
+      "answer": "During a heatwave, the Brannoch tram depot had to suspend two night routes due to a signaling cabinet overheating. After installing a second cooling fan and a temperature sensor, the routes resumed their normal schedule."
+    },
+    {
+      "round": 20,
+      "id": "az-05",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 15.8,
+      "answer": "The Selvigan observatory had to pause its comet survey for eleven nights due to a dust jam in the dome's rotation motor. After cleaning and fitting a brush seal, the survey resumed with two extra nights to recover lost time."
+    }
+  ]
+}

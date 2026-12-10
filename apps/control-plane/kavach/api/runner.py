@@ -46,13 +46,14 @@ from kavach.db.store import IncidentStore
 from kavach.detection import base as det
 from kavach.executor import catalogue  # noqa: F401 - registers the catalogue
 from kavach.executor.base import registry
+from kavach.executor.prompt_rollback import DEFAULT_PATTERN
 from kavach.knowledge.baselines import AdaptiveBaselineTracker
 from kavach.knowledge.store import KnowledgeBaseStore, Runbook
 from kavach.llm import providers
 from kavach.onboarding.baseline import _promql
 from kavach.onboarding.manifest import Manifest, load
 from kavach.rca import evidence as ev
-from kavach.rca.engine import diagnose
+from kavach.rca.engine import PROMPT_PATH, diagnose
 from kavach.safety.engine import ProjectPolicy, SafetyEngine
 from kavach.target import TargetClient, TargetEndpoints
 from kavach.verification import fast
@@ -185,7 +186,8 @@ def policy_from_manifest(m: Manifest, mode_override: Mode | None = None) -> Proj
     )
 
 
-def newest_baseline_doc(baselines: Path, project: str) -> tuple[dict[str, Any], str]:
+def newest_baseline_doc(baselines: Path, project: str,
+                        need_rerank: bool = True) -> tuple[dict[str, Any], str]:
     """The most recent usable capture, whole, and its filename.
 
     "Usable" means two things, and the second was missing until 2026-11-03.
@@ -227,7 +229,8 @@ def newest_baseline_doc(baselines: Path, project: str) -> tuple[dict[str, Any], 
         # did not measure it.
         if doc.get("healthy") is not True:
             continue
-        if isinstance(doc.get("rerank_threshold"), int | float):
+        # ADR 0038: only a target with retrieval has a threshold to require.
+        if not need_rerank or isinstance(doc.get("rerank_threshold"), int | float):
             return doc, path.name
     return {}, ""
 
@@ -352,7 +355,13 @@ class LoopRunner:
             incident_id = str(record.get("incident_id") or "")
             # Only at startup is "this process holds nothing" guaranteed. A
             # store that connects late may meet a run or a plan of our own.
-            if incident_id in self._awaiting or incident_id == self._running:
+            # Anything this process holds in memory is newer than the store.
+            # Without that check a late store connect could overwrite a run
+            # that finished meanwhile as "never saved".
+            with self._lock:
+                ours = (incident_id in self._awaiting or incident_id == self._running
+                        or incident_id in self._incidents)
+            if ours:
                 continue
             since = _when(record.get("detected_at"))
             # IDs are INC-HHMMSS and repeat across days, so an audit row only
@@ -360,9 +369,17 @@ class LoopRunner:
             newer = [r for r in audit if _when(r.get("at")) >= since]
             events = {r.get("event") for r in newer
                       if r.get("incident_id") == incident_id}
+            # The LAST decision counts, not any: approve audits "approved"
+            # before `start()`, so a failed approve leaves "approved" then
+            # "approval_not_run", and a reject may follow it. Settling on any
+            # "approved" recorded a fix that never ran.
+            decision = next((r.get("event") for r in reversed(newer)
+                             if r.get("incident_id") == incident_id
+                             and r.get("event") in ("approved", "rejected",
+                                                    "approval_not_run")), None)
 
             if record.get("status") == str(loop.IncidentStatus.AWAITING):
-                if "approved" in events:
+                if decision == "approved":
                     rerun = next((str(r.get("incident_id")) for r in newer
                                   if r.get("event") == "permit"
                                   and r.get("approved_from") == incident_id), "")
@@ -371,7 +388,7 @@ class LoopRunner:
                         f"approved by the operator; the fix ran as {rerun}" if rerun
                         else "approved by the operator; the audit log does not "
                              "name the re-run")
-                elif "rejected" in events:
+                elif decision == "rejected":
                     # Refused, and the result never reached the store. Without
                     # this, restoring parked plans would bring it back to life.
                     reason = next((str(r.get("reason") or "") for r in newer
@@ -383,7 +400,7 @@ class LoopRunner:
                 elif (plan := parked_plan_of(record)) is not None:
                     # Still true: it waits for a person. Park it again rather
                     # than lapse it; approving re-checks the target first.
-                    self._awaiting[incident_id] = {
+                    self._awaiting[incident_id] = {  # parked-ok: row stays AWAITING
                         "plan": plan,
                         "use_rca": plan.diagnosed_by == "llm_rca",
                         "at": str(record.get("detected_at") or ""),
@@ -449,6 +466,18 @@ class LoopRunner:
     def manifest(self) -> Manifest:
         return load(Path(self.settings.target_path) / "kavach.yaml")
 
+    @property
+    def project(self) -> str:
+        """The target's name from its manifest, which is what preflight and
+        the baseline capture use. `settings.target_project` defaulted to
+        simple-rag, so a run against Fabric read simple-rag's baseline
+        (2026-12-08). The setting is only the fallback for an unreadable
+        manifest, and `start()` refuses that case before acting."""
+        try:
+            return self.manifest().project.name
+        except Exception:
+            return self.settings.target_project
+
     def policy(self) -> ProjectPolicy:
         return policy_from_manifest(self.manifest(), self._mode_override)
 
@@ -481,11 +510,20 @@ class LoopRunner:
         # Prompt text is not that - it is on disk, here, before detection runs.
         declared = self.manifest().versioned_paths.get("prompts")
         contents = baseline_doc.get("prompt_contents") or {}
+        if declared and not contents:
+            # Declared but nothing captured: None reaches the builder, whose
+            # refusal escalates cleanly. Absent, the loop fell back to the
+            # rerank threshold, and the builder crashed calling .get on a float.
+            values["rollback_prompt"] = None
         if declared and contents:
             values["rollback_prompt"] = {
                 "dir": str((Path(self.settings.target_path) / declared).resolve()),
                 "files": dict(contents),
             }
+            # Only when declared, so simple-rag's repair values are unchanged.
+            pattern = self.manifest().prompt_files
+            if pattern != DEFAULT_PATTERN:
+                values["rollback_prompt"]["pattern"] = pattern
         return values
 
     @property
@@ -526,7 +564,9 @@ class LoopRunner:
         `<root>/apps/control-plane/<declared>`, so one call covers both the
         host checkout and the image, where the package sits at `/app/kavach`.
         """
-        declared = "kavach/verification/fast_set.yaml"
+        # The manifest's set, as preflight and the baseline capture read it.
+        # This was simple-rag's path, hardcoded, until Fabric (2026-12-08).
+        declared = self.manifest().verification.fast.set
         found = fast.resolve_set(declared, self.settings.root())
         if found is None:
             raise FileNotFoundError(
@@ -538,15 +578,23 @@ class LoopRunner:
 
     def baseline(self) -> tuple[float | None, str]:
         return newest_baseline(
-            self.settings.baselines_dir(), self.settings.target_project
+            self.settings.baselines_dir(), self.project
         )
 
     def baseline_doc(self) -> dict[str, Any]:
         """The whole capture, for the detectors that compare against it."""
         doc, _ = newest_baseline_doc(
-            self.settings.baselines_dir(), self.settings.target_project
+            self.settings.baselines_dir(), self.project, self._needs_rerank()
         )
         return doc
+
+    def _needs_rerank(self) -> bool:
+        """False only for a target that declares no retrieval (ADR 0038)."""
+        try:
+            spec = self.manifest().evidence
+        except Exception:
+            return True
+        return spec is None or spec.retrieval
 
     # --- history ------------------------------------------------------------
 
@@ -601,9 +649,10 @@ class LoopRunner:
     def find(self, incident_id: str) -> loop.Incident | None:
         """`incident()`, falling back to the store. Read paths only.
 
-        Not used to decide `approve()` or `reject()`: those gate on
+        Not used to DECIDE `approve()` or `reject()`: those gate on
         `_awaiting`, which only the startup settle repopulates from the store
-        (ADR 0028 amendment). See `Incident.from_dict`.
+        (ADR 0028 amendment). `_close_parked` uses it only to find the
+        incident whose status it then moves. See `Incident.from_dict`.
         """
         found = self.incident(incident_id)
         if found is not None:
@@ -646,7 +695,15 @@ class LoopRunner:
             s.llm_provider, s.llm_model, ollama_base_url=s.llm_base_url,
             backup_provider=s.llm_backup_provider,
             backup_model=s.llm_backup_model)
-        services = set(s.target_services())
+        manifest = self.manifest()
+        spec = manifest.evidence
+        # ADR 0038: a target that declares its evidence also gets its own
+        # service list, the manifest's, the one permit() checks. Without a
+        # declaration, the setting simple-rag has always used.
+        services = set(manifest.services) if spec else set(s.target_services())
+        fp = manifest.baseline.corpus_fingerprint if manifest.baseline else None
+        prompt_path = (PROMPT_PATH.with_name("diagnose_no_retrieval.txt")
+                       if spec and not spec.retrieval else None)
         baseline_value, _ = self.baseline()
         baseline_doc = self.baseline_doc()
 
@@ -666,6 +723,11 @@ class LoopRunner:
                 baseline_prompt_files=dict(
                     (baseline_doc.get("prompt_version") or {}).get("files") or {}
                 ),
+                # Digests say what changed; only captured text can be restored.
+                prompts_restorable=bool(baseline_doc.get("prompt_contents")),
+                spec=spec,
+                declared_services=sorted(services),
+                declared_corpus_chunks=fp.chunks if fp else None,
             )
             publish("evidence", "ok",
                     f"evidence collected: {len(frame.items)} citable items"
@@ -673,7 +735,7 @@ class LoopRunner:
                        if frame.problems else ""))
             return diagnose(
                 frame, detection, s.confidence_threshold, llm=llm,
-                declared_services=services,
+                declared_services=services, prompt_path=prompt_path,
             )
 
         return stage
@@ -691,7 +753,18 @@ class LoopRunner:
                     f"one writer at a time"
                 )
             baseline_value, source = self.baseline()
-            if baseline_value is None:
+            # ADR 0038: the rerank threshold stood in for "a capture exists",
+            # and still does for any target with retrieval. A target that
+            # declares none has no threshold to capture, so there the capture
+            # itself is what must exist; the validator then requires the
+            # known-good each repair writes.
+            if not self._needs_rerank():
+                doc, source = newest_baseline_doc(
+                    self.settings.baselines_dir(), self.project, need_rerank=False)
+                missing = not doc
+            else:
+                missing = baseline_value is None
+            if missing:
                 raise NoBaselineError(
                     "no baseline capture under harness/baselines/. Run "
                     "`make onboard` against a healthy target first: a rollback "
@@ -722,6 +795,12 @@ class LoopRunner:
             # reported to the caller rather than surfacing inside a worker thread.
             try:
                 policy = self.policy()
+                faults = self.manifest().faults
+                spec = self.manifest().evidence
+                app_service = spec.application_service if spec else "backend"
+                # F02's floor is 2 x this (ADR 0038). simple-rag declares 4.0.
+                latency_slo = next((x.threshold for x in self.manifest().slo
+                                    if x.name == "llm_latency_p95"), None)
             except Exception as exc:
                 # A missing safety policy is the same class of refusal as a missing
                 # baseline: there is nothing safe to run under.
@@ -746,7 +825,7 @@ class LoopRunner:
 
             inc = loop.Incident(
                 incident_id=incident_id,
-                project=self.settings.target_project,
+                project=self.project,
                 detected_at=datetime.now(UTC).isoformat(timespec="seconds"),
             )
             self._remember(inc)
@@ -763,7 +842,7 @@ class LoopRunner:
                         self.fast_set_path(),
                         _promql,
                         baseline_value,
-                        project=self.settings.target_project,
+                        project=self.project,
                         incident_id=incident_id,
                         rca=rca_stage,
                         on_event=publish,
@@ -775,6 +854,9 @@ class LoopRunner:
                         baseline=self.baseline_doc(),
                         is_promoted=self.kb.is_promoted,
                         on_resolved=self._on_incident_resolved,
+                        faults=faults,
+                        application_service=app_service,
+                        llm_latency_slo_s=latency_slo,
                     )
                     # Park the plan and free the slot BEFORE the result is
                     # visible. The status used to be stored first and the slot
@@ -789,7 +871,7 @@ class LoopRunner:
                             # The human now has the plan, the risk tier, the
                             # pre-state and the inverse, which is everything the
                             # approval dialog needs (DESIGN_SYSTEM §7.7).
-                            self._awaiting[incident_id] = {
+                            self._awaiting[incident_id] = {  # parked-ok: status is AWAITING
                                 "baseline_value": baseline_value,
                                 "policy": policy,
                                 # How this plan was DERIVED, so approving it
@@ -800,6 +882,11 @@ class LoopRunner:
                                 "plan": loop.ApprovedPlan.of(result),
                                 "at": datetime.now(UTC).isoformat(timespec="seconds"),
                             }
+                        # In memory under the same lock that makes the plan
+                        # approvable: until then `find()` returned the RUNNING
+                        # placeholder, and an approve in that gap raised an
+                        # illegal RUNNING -> APPROVED. The store write follows.
+                        self._incidents[incident_id] = result
                         self._running = ""
                     self._remember(result)
                     self._record_learning_signals(result)
@@ -929,7 +1016,7 @@ class LoopRunner:
                 raise LoopBusyError(
                     f"a loop run is already in flight ({self._running})"
                 )
-            parked = self._awaiting.pop(incident_id)
+            parked = self._awaiting.pop(incident_id)  # parked-ok: closed or re-parked below
         plan: loop.ApprovedPlan = parked["plan"]
 
         self.audit.append("approved", incident_id=incident_id, actor="operator",
@@ -961,16 +1048,13 @@ class LoopRunner:
             # Nothing ran: `start()` raises only before its worker exists.
             # Park the plan again so the approval is not lost with the error.
             with self._lock:
-                self._awaiting.setdefault(incident_id, parked)
+                self._awaiting.setdefault(incident_id, parked)  # parked-ok: still AWAITING
             self.audit.append("approval_not_run", incident_id=incident_id,
                               reason=f"{type(exc).__name__}: {exc}")
             raise
-        old = self.find(incident_id)
-        if old is not None:
-            loop.transition(old, loop.IncidentStatus.APPROVED)
-            old.outcome = (f"approved by the operator; the fix runs as "
-                           f"{new.incident_id}")
-            self._remember(old)
+        self._close_parked(incident_id, loop.IncidentStatus.APPROVED,
+                           outcome=(f"approved by the operator; the fix runs as "
+                                    f"{new.incident_id}"))
         logger.info("plan approved", incident_id=incident_id, fix_run=new.incident_id)
         return new
 
@@ -989,16 +1073,33 @@ class LoopRunner:
         with self._lock:
             if incident_id not in self._awaiting:
                 raise NotAwaitingError(f"{incident_id} is not awaiting approval")
-            self._awaiting.pop(incident_id)
+            self._awaiting.pop(incident_id)  # parked-ok: closed just below
         self.audit.append("rejected", incident_id=incident_id,
                           actor="operator", reason=reason)
         logger.info("plan rejected", incident_id=incident_id, reason=reason)
-        inc = self._incidents.get(incident_id)
-        if inc is not None:
-            loop.transition(inc, loop.IncidentStatus.ESCALATED)
-            inc.escalation_reason = f"rejected by operator: {reason}"
-            inc.outcome = "not executed; the operator refused the plan"
-            self._remember(inc)
+        self._close_parked(incident_id, loop.IncidentStatus.ESCALATED,
+                           outcome="not executed; the operator refused the plan",
+                           escalation_reason=f"rejected by operator: {reason}")
+
+    def _close_parked(self, incident_id: str, to: loop.IncidentStatus, *,
+                      outcome: str, escalation_reason: str = "") -> None:
+        """The status half of taking a plan out of `_awaiting`.
+
+        A parked incident is two things that must agree: its plan here and
+        its AWAITING status. Every exit from parking ends here, which finds the
+        incident in memory OR the store: a plan restored after a restart has
+        its incident only in the store. Reject used to look in memory alone,
+        so a restored plan, once rejected, kept reading AWAITING_APPROVAL.
+        """
+        inc = self.find(incident_id)
+        if inc is None:
+            logger.warning("parked incident not found to close", incident_id=incident_id)
+            return
+        loop.transition(inc, to)
+        inc.outcome = outcome
+        if escalation_reason:
+            inc.escalation_reason = escalation_reason
+        self._remember(inc)
 
     # --- self-learning & self-improving hooks -------------------------------
 

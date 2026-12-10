@@ -1,0 +1,200 @@
+{
+  "at": "2026-12-08T17:53:00+00:00",
+  "target": "http://127.0.0.1:8000",
+  "runs_per_case": 3,
+  "pass_bar": 19,
+  "summary": {
+    "az-01": {
+      "keyword": "Velmora",
+      "runs": 3,
+      "passed": 1,
+      "qualifies": false,
+      "mean_s": 33.8,
+      "max_s": 54.0
+    },
+    "az-02": {
+      "keyword": "Dunmere",
+      "runs": 3,
+      "passed": 0,
+      "qualifies": false,
+      "mean_s": 81.5,
+      "max_s": 180.1
+    },
+    "az-03": {
+      "keyword": "Tarrowick",
+      "runs": 3,
+      "passed": 0,
+      "qualifies": false,
+      "mean_s": 97.5,
+      "max_s": 180.1
+    },
+    "az-04": {
+      "keyword": "Brannoch",
+      "runs": 3,
+      "passed": 0,
+      "qualifies": false,
+      "mean_s": 51.1,
+      "max_s": 84.3
+    },
+    "az-05": {
+      "keyword": "Selvigan",
+      "runs": 3,
+      "passed": 0,
+      "qualifies": false,
+      "mean_s": 35.9,
+      "max_s": 69.0
+    }
+  },
+  "rows": [
+    {
+      "round": 1,
+      "id": "az-01",
+      "passed": true,
+      "keyword": true,
+      "refused": false,
+      "error": "",
+      "latency_s": 15.7,
+      "answer": "The Velmora ferry terminal on Hask Bay closed for nine days in May after a mooring winch failed during a storm. Engineers fitted a new hydraulic winch, and crossings resumed on 21 May with a reduced timetable for the first week."
+    },
+    {
+      "round": 1,
+      "id": "az-02",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 1,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 504: b'{\"error\":\"no answer within 180s\"}\\n'",
+      "latency_s": 180.1,
+      "answer": ""
+    },
+    {
+      "round": 1,
+      "id": "az-04",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 25.0,
+      "answer": "**Hello! \ud83d\udc4b**, I'm **Agent Zero**, your AI assistant. How can I help you today?"
+    },
+    {
+      "round": 1,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 69.0,
+      "answer": "**Hello! \ud83e\udd16**, I'm **Agent Zero**, your AI assistant. How can I help you today?"
+    },
+    {
+      "round": 2,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 31.8,
+      "answer": "Hello! I'm Agent Zero, your AI assistant. How can I help you today?"
+    },
+    {
+      "round": 2,
+      "id": "az-02",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 22.9,
+      "answer": "**Hello! \ud83d\udc4b**, I'm **Agent Zero**, your AI assistant. How can I help you today?"
+    },
+    {
+      "round": 2,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 41.6,
+      "answer": "**Hello! \ud83d\udc4b**, I'm **Agent Zero**, your AI assistant. How can I help you today?"
+    },
+    {
+      "round": 2,
+      "id": "az-04",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 500: b'{\"error\":\"HandledException: Agent stopped after 5 consecutive unusable model responses to prevent further API charges. Send a new message to try again.\"}\\n'",
+      "latency_s": 84.3,
+      "answer": ""
+    },
+    {
+      "round": 2,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 7.7,
+      "answer": "**Hello! \ud83d\udc4b**, I'm **Agent Zero**, your AI assistant. How can I help you today?"
+    },
+    {
+      "round": 3,
+      "id": "az-01",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "HTTP 500: b'{\"error\":\"HandledException: Agent stopped after 5 consecutive unusable model responses to prevent further API charges. Send a new message to try again.\"}\\n'",
+      "latency_s": 54.0,
+      "answer": ""
+    },
+    {
+      "round": 3,
+      "id": "az-02",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 41.6,
+      "answer": "Hello! I'm Agent Zero, your AI assistant. How can I help you today?"
+    },
+    {
+      "round": 3,
+      "id": "az-03",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 70.7,
+      "answer": "**Hello! \ud83d\udc4b**, I'm **Agent Zero**, your AI assistant. How can I help you today?"
+    },
+    {
+      "round": 3,
+      "id": "az-04",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 44.1,
+      "answer": "The current datetime is # Current system date and time of user\n- current datetime: 2026-12-08 17:52:19 UTC\n- rely on this info always up to date"
+    },
+    {
+      "round": 3,
+      "id": "az-05",
+      "passed": false,
+      "keyword": false,
+      "refused": false,
+      "error": "",
+      "latency_s": 31.0,
+      "answer": "**Hello! \ud83d\udc4b**, I'm **Agent Zero**, your AI assistant. How can I help you today?"
+    }
+  ]
+}

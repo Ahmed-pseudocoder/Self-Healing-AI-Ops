@@ -1,0 +1,23 @@
+EV-S01 [service] application_service = backend  — the FastAPI service that serves /v1/chat and owns retrieval; use this exact name when the fault is in the application
+EV-S02 [service] declared_services = backend, db, frontend, toxiproxy, prometheus  — the only valid values for the service field
+EV-M01 [metric] retrieval_top_similarity_p50 = 0.6  (healthy: >= 0.50 (measured healthy 0.658))
+EV-M02 [metric] retrieval_kept_chunks_mean = None  (healthy: >= 1.0 (measured healthy 2.73))  — NO DATA. The series returned nothing, or returned NaN because the underlying histogram has no observations in the window. This is MISSING, not zero and not healthy: you may not infer a value for it, and you may not cite it as evidence of health
+EV-M03 [metric] retrieval_empty_context_ratio = 0.0  (healthy: < 0.20 (measured healthy 0.0))
+EV-M04 [metric] corpus_chunks = 30  (healthy: 30 (the onboarded corpus))
+EV-M05 [metric] corpus_files = 2  (healthy: 2 (919.pdf, 1662.pdf))
+EV-M06 [metric] llm_error_ratio = 0.0  (healthy: < 0.20 (measured healthy 0.0))
+EV-M07 [metric] llm_generation_latency_p95 = 3.1  (healthy: < 4.0s (measured healthy 0.94s))
+EV-M08 [metric] db_pool_in_use = None  (healthy: well under the max of 10 (measured healthy 0))  — NO DATA. The series returned nothing, or returned NaN because the underlying histogram has no observations in the window. This is MISSING, not zero and not healthy: you may not infer a value for it, and you may not cite it as evidence of health
+EV-M09 [metric] chat_error_ratio = 0.0  (healthy: < 0.05 (measured healthy 0.0))
+EV-C01 [config] rerank_threshold = 0.35  (healthy: baseline 0.35)
+EV-C02 [config] llm_model = llama3.2  (healthy: no baseline captured for this key)
+EV-C03 [config] llm_base_url = u  (healthy: no baseline captured for this key)
+EV-C04 [config] max_tokens = 2  (healthy: baseline 0  <-- DIFFERS)
+EV-C05 [config] chaos_enabled = False  (healthy: no baseline captured for this key)
+EV-C06 [config] llm_timeout_s = 30  (healthy: no baseline captured for this key)
+EV-C07 [config] config_hash = abc  (healthy: baseline 'def'  <-- DIFFERS)
+EV-C08 [config] prompt_file_hashes = {'answer.txt': 'x1', 'system.txt': 'y'}  (healthy: baseline {'answer.txt': 'x0', 'system.txt': 'y'}  <-- DIFFERS: ['answer.txt'])
+EV-B01 [baseline] baseline_rerank_threshold = 0.35  — captured known-good value; the repair restores this exact number
+EV-V00 [verification] fast_set_overall = FAIL: health ok, 0% of cases passed, took 5s, within the 120s budget  (healthy: PASS: health ok, 100% of cases passed, within the 120s budget)
+EV-V01 [verification] fast_case_c1 = FAIL keyword=True non_refusal=True grounded=False 2.0s  (healthy: PASS with keyword present, non-refusal, and a Sources block)  — grounded=False means the answer carried no retrieved context
+EV-H01 [health] healthz = ok  (healthy: ok with database and ollama both ok)

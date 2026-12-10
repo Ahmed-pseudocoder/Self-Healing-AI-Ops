@@ -1,0 +1,123 @@
+[2026-11-21T05:56:03Z] keep-awake helper started
+[2026-11-21T05:56:03Z] waiting for the model comparison to finish (comparison_done)
+[2026-11-21T09:55:45Z] keep-awake helper started
+[2026-11-21T09:55:45Z] waiting for the model comparison to finish (comparison_done)
+[2026-11-21T14:07:50Z] bench: bench_rc=0 make_check_rc=0 corpus=30/2; comparison finished; replacement classes: F01,F06,F07
+[2026-11-21T14:07:50Z] pre-check: corpus 30/2, newest baseline baseline-simple-rag-20261017T163257+0000.json
+[2026-11-21T14:07:50Z] 1. back up the target database
+[2026-11-21T14:07:51Z]    saved 142237 bytes
+[2026-11-21T14:07:51Z] 2. load the books (the same two files as the bench)
+{"message":"Processed 1 files.","results":[{"filename":"swe_at_google.pdf","status":"success","num_chunks":987}]} HTTP 200
+{"message":"Processed 1 files.","results":[{"filename":"belonging_sonia_gandhi.pdf","status":"success","num_chunks":892}]} HTTP 200
+[2026-11-21T14:10:25Z]    corpus after: 1909/4
+[2026-11-21T14:10:25Z] 3. the bench's own baseline back in place (a copy; the saved file stays)
+[2026-11-21T14:10:25Z]    baseline in use: baseline-simple-rag-20261120T182536+0000.json
+[2026-11-21T14:10:25Z] 4. replacement runs: F01,F06,F07, one each
+==============================================================================
+make bench - live metrics over repeated injections
+==============================================================================
+  mode               APPROVAL
+  corpus             {'chunks': 1909.0, 'files': 4.0}
+  EXPERIMENT         expecting {'chunks': 1909.0, 'files': 4.0}, not the paper's {'chunks': 30.0, 'files': 2.0}; written to ../../harness/reports/bench-corpus-1909x4-night-replacements.json
+  plan               3 classes x 1 reps = 3 injections
+  estimated runtime  ~1.2h, paced under permit()'s blast radius. Unattended by design.
+
+  RCA model          openai/gpt-oss-120b via groq, backup gemini-2.5-flash via gemini
+
+  rep 1 F01  detect=52.7s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=85.3 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F06  detect=57.4s llm=F06(0.93)->rollback_config resolved=True mttr=102.9 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 4 incidents in the last hour, limit 5. Waiting 55.8 min for the window to slide. Nothing is being reset.
+  rep 1 F07  detect=14.9s llm=F07(0.92)->rollback_prompt resolved=True mttr=60.9 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+
+==============================================================================
+METRICS  (PRD section 10)
+==============================================================================
+  DENOMINATOR: 3 fault classes x 1 reps = 3 injections, 3 usable
+  Classes: F01, F06, F07. Not the seven PRD section 6
+  assumed: F05 dropped, F03 never had an injector, F09 closed on
+  measurement as not injectable. F02 restored by ADR 0023.
+
+  metric                             value              target
+  detection rate                     100% (3/3)         >= 95%
+  localization (service)             100% (3/3)         >= 80%
+  RCA accuracy (LLM own answer)      100% (3/3)         >= 75%
+    of which: fault class named      100% (3/3)         the figure above
+    no answer returned               0% (0/3)           provider failure, not a class
+    repair action correct            100% (3/3)         no target yet
+    answer is self-consistent        100% (3/3)         measured, NOT enforced
+  auto-resolution rate               100% (3/3)         >= 70% of LOW
+  FALSE HEALING                      0% (0/3)           <= 5%
+  rollback correctness               n/a                100%
+  MTTD (median)                      52.7s              < 30s
+    first verdict (median)           57.7s              detect+RCA+gate, no target
+  MTTR (median)                      85.3s              < 180s
+  audit completeness                 100% (3/3)         100%
+  audit chain intact                 True               True
+  target state clean after run       100% (3/3)         100%
+
+------------------------------------------------------------------------------
+CONDITIONALS (PRD section 10.1) - the part a reviewer asks about
+------------------------------------------------------------------------------
+  P(heal | diagnosis correct)  100% (3/3)
+  P(heal | diagnosis WRONG)    n/a
+  P(heal | NO diagnosis)       n/a
+  P(diagnosis correct | heal)  100% (3/3)
+
+  A high auto-resolution rate next to a high P(heal | wrong) means a
+  symptom-matcher with an LLM attached. Report both or neither.
+
+------------------------------------------------------------------------------
+LOCALIZATION, WITH ITS DENOMINATOR (PRD section 10.2)
+------------------------------------------------------------------------------
+  Every implemented fault lands on `backend`, so this is a 1-way
+  choice dressed as a 3-way one. Stated first because a reviewer
+  finds it in one question.
+    F01 -> backend    1
+    F06 -> backend    1
+    F07 -> backend    1
+
+------------------------------------------------------------------------------
+DETERMINISTIC CROSS-CHECK
+------------------------------------------------------------------------------
+  LLM diagnoses refused: 0/3
+
+------------------------------------------------------------------------------
+CLASS ACCURACY IS NOT ACTION ACCURACY
+------------------------------------------------------------------------------
+                        action right    action wrong    
+  class right           3               0               
+  class wrong           0               0               
+
+  `RCA accuracy` is the class row totals. The top-right cell is the
+  one it cannot see: a correct fault class with a repair that class
+  may not use. The gate catches it; the metric scores it correct.
+
+  fault_name matches its own class code: 3/3
+
+------------------------------------------------------------------------------
+THROUGHPUT CEILING (FR-16), measured not assumed
+------------------------------------------------------------------------------
+  permit() allows 5 incident starts per sliding
+  hour and an approved heal costs 2. This bench
+  waited 56 minutes in total to stay
+  underneath it. Nothing was reset, raised or disabled.
+  => Kavach performs at most 2 approved heals per hour
+     and halts rather than widening. That is a demo constraint as
+     much as an operational one.
+
+  artifact ..\..\harness\reports\bench-corpus-1909x4-night-replacements.json
+[2026-11-21T15:14:04Z]    bench exit 0
+[2026-11-21T15:14:04Z] 5. restore the paper's corpus
+F01  clear already
+F02  clear already
+F06  clear already
+F07  clear already
+F08  clear already
+DELETE 1879
+[2026-11-21T15:14:05Z]    removed the baseline copy
+[2026-11-21T15:14:05Z]    baseline now in use: baseline-simple-rag-20261017T163257+0000.json
+[2026-11-21T15:14:36Z]    corpus restored: 30/2
+[2026-11-21T15:14:36Z] 6. make check on the restored setup
+[2026-11-21T15:14:44Z] FINISHED: bench_rc=0 make_check_rc=2 corpus=30/2
+SUCCESS: The scheduled task "Kavach bench replacements" was successfully deleted.
+[2026-11-21T15:14:44Z] scheduled task deleted

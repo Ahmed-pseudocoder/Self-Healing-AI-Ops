@@ -17,7 +17,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Icon } from "../ui/Icon";
 import { api, type Mode, type ModeState } from "@/lib/api";
@@ -33,15 +33,30 @@ const BLURB: Record<Mode, string> = {
 export function ModeSwitch({
   state,
   onChanged,
+  targetProject,
 }: {
   state: ModeState | null;
   onChanged: (next: ModeState) => void;
+  targetProject?: string;
 }) {
   const [confirming, setConfirming] = useState<Mode | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
+  const autonomousRef = useRef<HTMLButtonElement>(null);
+  const confirmDialogRef = useRef<HTMLDivElement>(null);
+  const wasConfirmingRef = useRef(false);
 
   const current = state?.mode ?? "SIMULATION";
+
+  useEffect(() => {
+    if (confirming) {
+      wasConfirmingRef.current = true;
+      confirmDialogRef.current?.focus();
+    } else if (wasConfirmingRef.current) {
+      wasConfirmingRef.current = false;
+      autonomousRef.current?.focus();
+    }
+  }, [confirming]);
 
   const apply = async (mode: Mode): Promise<void> => {
     setBusy(true);
@@ -55,6 +70,7 @@ export function ModeSwitch({
         setFailed("The control plane refused the mode change.");
         return;
       }
+      wasConfirmingRef.current = false;
       onChanged(data);
     } catch {
       setFailed(
@@ -74,14 +90,20 @@ export function ModeSwitch({
   };
 
   return (
-    <section aria-labelledby="mode-heading" className="k-card">
+    <section aria-labelledby="mode-heading" className="k-card" style={{ minWidth: 0 }}>
       <h3 id="mode-heading">Operating mode</h3>
+      {targetProject && (
+        <p className="k-xs k-faint" style={{ margin: "2px 0 0", overflowWrap: "anywhere" }}>
+          Applies to configured target {targetProject}
+        </p>
+      )}
 
       <div
         role="radiogroup"
         aria-labelledby="mode-heading"
         style={{
           display: "flex",
+          flexWrap: "wrap",
           marginTop: "var(--k-space-3)",
           border: "1px solid var(--k-border)",
           borderRadius: "var(--k-radius-md)",
@@ -94,6 +116,7 @@ export function ModeSwitch({
           return (
             <button
               key={mode}
+              ref={autonomous ? autonomousRef : undefined}
               type="button"
               role="radio"
               aria-checked={active}
@@ -101,9 +124,9 @@ export function ModeSwitch({
               onClick={() => choose(mode)}
               title={BLURB[mode]}
               style={{
-                flex: 1,
+                flex: "1 1 auto",
                 minHeight: 40,
-                padding: "0 var(--k-space-2)",
+                padding: "0 6px",
                 border: "none",
                 borderRight: mode === "AUTONOMOUS" ? "none" : "1px solid var(--k-border)",
                 background: active
@@ -117,7 +140,7 @@ export function ModeSwitch({
                     : "var(--k-text)"
                   : "var(--k-text-muted)",
                 fontWeight: active ? 600 : 400,
-                fontSize: 12,
+                fontSize: 11,
               }}
             >
               {mode.charAt(0) + mode.slice(1).toLowerCase()}
@@ -136,14 +159,14 @@ export function ModeSwitch({
           style={{
             margin: "var(--k-space-3) 0 0",
             display: "grid",
-            gridTemplateColumns: "auto 1fr",
+            gridTemplateColumns: "auto minmax(0, 1fr)",
             gap: "2px var(--k-space-2)",
           }}
         >
           <dt className="k-faint">enforced</dt>
           <dd style={{ margin: 0 }}>{state.enforced ? "yes" : "no"}</dd>
           <dt className="k-faint">allowed</dt>
-          <dd style={{ margin: 0 }}>
+          <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
             {state.allowed_actions.length > 0
               ? state.allowed_actions.join(", ")
               : "nothing — an empty allow-list denies everything"}
@@ -151,7 +174,7 @@ export function ModeSwitch({
           {state.overridden && (
             <>
               <dt className="k-faint">manifest</dt>
-              <dd style={{ margin: 0 }}>
+              <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
                 {state.manifest_mode}{" "}
                 <span className="k-faint">(overridden for this process)</span>
               </dd>
@@ -161,22 +184,31 @@ export function ModeSwitch({
       )}
 
       {failed && (
-        <p role="alert" className="k-sm" style={{ color: "var(--k-risk-high)" }}>
+        <p role="alert" className="k-sm" style={{ color: "var(--k-risk-high)", overflowWrap: "anywhere" }}>
           {failed}
         </p>
       )}
 
       {confirming && (
         <div
+          ref={confirmDialogRef}
+          tabIndex={-1}
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-heading"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !busy) {
+              e.preventDefault();
+              setConfirming(null);
+            }
+          }}
           style={{
             marginTop: "var(--k-space-3)",
             padding: "var(--k-space-3)",
             borderRadius: "var(--k-radius-md)",
             border: "1px solid var(--k-risk-med)",
             background: "var(--k-risk-med-bg)",
+            minWidth: 0,
           }}
         >
           <h4
@@ -191,7 +223,7 @@ export function ModeSwitch({
           <p className="k-sm" style={{ margin: "var(--k-space-2) 0" }}>
             These actions become auto-executable without asking:
           </p>
-          <ul className="k-mono-sm" style={{ margin: 0, paddingLeft: 18 }}>
+          <ul className="k-mono-sm" style={{ margin: 0, paddingLeft: 18, overflowWrap: "anywhere" }}>
             {(state?.allowed_actions ?? []).map((a) => (
               <li key={a}>{a}</li>
             ))}
@@ -204,7 +236,7 @@ export function ModeSwitch({
             high and any model-authored patch still reach a human, and the
             deny-list is refused in every mode.
           </p>
-          <div style={{ display: "flex", gap: "var(--k-space-2)", marginTop: "var(--k-space-3)" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--k-space-2)", marginTop: "var(--k-space-3)" }}>
             <button
               type="button"
               disabled={busy}
@@ -220,6 +252,7 @@ export function ModeSwitch({
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => setConfirming(null)}
               style={{
                 minHeight: 40, padding: "0 var(--k-space-4)",

@@ -95,3 +95,17 @@ def test_round_trips_to_dict() -> None:
     d = bl.to_dict()
     assert d["project"] == "p"
     assert d["cases"][0]["case_id"] == "fv-01"
+
+
+def test_an_unmeasured_system_is_not_saved_as_healthy() -> None:
+    """Prometheus down: a corpus count that never arrived must not pass as a
+    match (code review finding 7, 2026-12-08)."""
+    from kavach.onboarding.baseline import _healthy
+
+    corpus = {"chunks": 120, "files": 4}
+    assert _healthy(True, {"p95": True}, corpus, dict(corpus))
+    # A missing SLO is recorded, not blocking: real healthy captures have them.
+    assert _healthy(True, {"p95": None}, corpus, dict(corpus))
+    blind = {"chunks": None, "files": None}
+    assert not _healthy(True, {"p95": True}, blind, dict(blind))
+    assert not _healthy(True, {"p95": False}, corpus, dict(corpus))

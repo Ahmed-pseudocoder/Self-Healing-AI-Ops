@@ -164,6 +164,10 @@ class Signals:
     # the queries are byte-identical to what produced those numbers, which
     # `tests/test_promscope.py` asserts. Set it only alongside a re-measurement.
     project: str = ""
+    # The target's declared `llm_latency_p95` SLO, in seconds (ADR 0038). F02
+    # fires at twice it, per PRD section 6. None keeps the detector's own
+    # default, 2 x simple-rag's 4.0s, which is also what simple-rag declares.
+    llm_latency_slo_s: float | None = None
 
 
 # A detector's two functions, as the loop calls them. Deliberately plain

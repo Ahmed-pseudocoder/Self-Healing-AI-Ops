@@ -343,3 +343,19 @@ def test_no_answer_is_not_a_wrong_diagnosis() -> None:
     assert correct == [right]
     assert wrong_ones == [wrong]
     assert no_answer == [silent]
+
+
+def test_localization_is_scored_against_the_targets_declared_service() -> None:
+    """Fabric declares `fabric`, not `backend`. The 2026-12-08 F01 re-run
+    named `fabric` 5/5 and printed localization 0/5 against a hard-coded
+    `backend`. Replayed from that artifact."""
+    rows = json.loads((ROOT / "harness" / "reports" /
+                       "bench-fabric-f01-rerun.json").read_text())["runs"]
+    fields = Run.__dataclass_fields__
+    runs = [Run(**{k: v for k, v in r.items() if k in fields}) for r in rows]
+    assert {r.service for r in runs} == {"fabric"}
+
+    assert not any(r.localization_correct for r in runs), "old default"
+    for r in runs:
+        r.expected_service = "fabric"
+    assert all(r.localization_correct for r in runs)

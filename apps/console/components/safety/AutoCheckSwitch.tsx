@@ -11,13 +11,20 @@
 
 import { useState } from "react";
 
+import { formatSnapshotAge } from "../ui/Page";
 import { api, type AutoCheck, type Mode } from "@/lib/api";
 import { usePolled } from "@/lib/live";
 
 const load = () => api.GET("/v1/auto-check");
 
-export function AutoCheckSwitch({ mode }: { mode: Mode }) {
-  const { data, failed } = usePolled(load, 5_000);
+export function AutoCheckSwitch({
+  mode,
+  targetProject,
+}: {
+  mode: Mode;
+  targetProject?: string;
+}) {
+  const { data, loading, failed, stale, lastReceivedAt, refresh } = usePolled(load, 5_000);
   // The reply to a switch is shown until the next poll replaces it: the
   // poll is the truth, the reply is just newer for the next few seconds.
   const [fresh, setFresh] = useState<{ value: AutoCheck; over: AutoCheck | null } | null>(null);
@@ -52,6 +59,11 @@ export function AutoCheckSwitch({ mode }: { mode: Mode }) {
   return (
     <section aria-labelledby="auto-check-heading" className="k-card">
       <h3 id="auto-check-heading">Automatic checks</h3>
+      {targetProject && (
+        <p className="k-xs k-faint" style={{ margin: "2px 0 0" }}>
+          Targets {targetProject}
+        </p>
+      )}
 
       <button
         type="button"
@@ -89,10 +101,51 @@ export function AutoCheckSwitch({ mode }: { mode: Mode }) {
         </p>
       )}
 
-      {(refused || (failed && !state)) && (
-        <p role="alert" className="k-xs" style={{ margin: "4px 0 0", color: "var(--k-risk-high)" }}>
-          {refused || "Cannot reach the Kavach control plane."}
+      {loading && !state && (
+        <p className="k-xs k-faint" style={{ margin: "4px 0 0" }}>
+          Loading automatic check state…
         </p>
+      )}
+
+      {stale && state && (
+        <p className="k-xs" style={{ margin: "4px 0 0", color: "var(--k-risk-med)" }}>
+          Retained schedule ({formatSnapshotAge(lastReceivedAt)} · Scope: {targetProject ?? "configured target"}).
+        </p>
+      )}
+
+      {(refused || (failed && !state) || stale) && (
+        <div
+          role="alert"
+          style={{
+            marginTop: 6,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <p className="k-xs" style={{ margin: 0, color: "var(--k-risk-high)" }}>
+            {refused || "Cannot reach the Kavach control plane."}
+          </p>
+          {failed && (
+            <button
+              type="button"
+              onClick={refresh}
+              className="k-xs"
+              style={{
+                minHeight: 32,
+                padding: "0 10px",
+                borderRadius: "var(--k-radius-sm)",
+                border: "1px solid var(--k-border-strong)",
+                background: "var(--k-surface-raised)",
+                color: "var(--k-text)",
+              }}
+            >
+              Retry
+            </button>
+          )}
+        </div>
       )}
     </section>
   );

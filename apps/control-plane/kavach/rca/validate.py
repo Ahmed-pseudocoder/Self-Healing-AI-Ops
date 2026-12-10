@@ -201,18 +201,41 @@ def validate(
            f"both agree: {diagnosis.fault_class} on {diagnosis.service}")
 
     # --- 9. the repair needs something to roll back TO
-    baseline = frame.by_id("EV-B01")
-    if baseline is None or baseline.value is None:
-        reject("baseline_available",
-               "no captured known-good value; a rollback with no recorded "
-               "target would be a guess, not a rollback")
+    # ADR 0038: the known-good the REPAIR writes, per class - the rerank
+    # threshold for F06, the prompt text for F07, the captured settings for the
+    # rest. A frame that does not say which exist (`known_good` None, as every
+    # hand-built frame) gets the original rule, the rerank threshold for all.
+    needed = {"F06": "rerank", "F07": "prompts"}.get(diagnosis.fault_class, "settings")
+    if frame.known_good is not None and needed != "rerank":
+        if frame.known_good.get(needed):
+            ok("baseline_available", f"captured known-good {needed}")
+        else:
+            reject("baseline_available",
+                   f"no captured known-good {needed}; a rollback with no "
+                   f"recorded target would be a guess, not a rollback")
     else:
-        ok("baseline_available", f"rerank_threshold {baseline.value}")
+        baseline = frame.by_id("EV-B01")
+        if baseline is None or baseline.value is None:
+            reject("baseline_available",
+                   "no captured known-good value; a rollback with no recorded "
+                   "target would be a guess, not a rollback")
+        else:
+            ok("baseline_available", f"rerank_threshold {baseline.value}")
 
     # --- 10. the corpus must be intact; an empty corpus is a different fault
+    # ADR 0038: a target that declares NO corpus (fingerprint 0 chunks) must
+    # report exactly 0 - a corpus appearing on it is a mismatch and refused.
+    # Every other target keeps the original rule: non-empty.
     corpus = frame.metric("corpus_chunks")
     if corpus is None:
         reject("corpus_intact", "corpus size unknown; cannot rule out a corpus fault")
+    elif frame.declared_corpus_chunks == 0:
+        if corpus != 0:
+            reject("corpus_intact",
+                   f"the manifest declares no corpus but the target reports "
+                   f"{corpus} chunks; this is not the system that was onboarded")
+        else:
+            ok("corpus_intact", "no corpus declared, none present")
     elif corpus <= 0:
         reject("corpus_intact",
                f"corpus is empty ({corpus}); a config rollback is the wrong repair")

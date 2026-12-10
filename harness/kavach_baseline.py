@@ -62,6 +62,7 @@ from harness.faults.f01_endpoint_outage import F01EndpointOutage  # noqa: E402
 from harness.faults.f02_latency_degradation import F02LatencyDegradation  # noqa: E402
 from harness.faults.f06_retrieval_collapse import F06RetrievalCollapse  # noqa: E402
 from harness.faults.f07_prompt_regression import F07PromptRegression  # noqa: E402
+from harness.faults.f07_prompt_regression import edit_for as f07_edit_for  # noqa: E402
 from harness.faults.f08_config_regression import F08ConfigRegression  # noqa: E402
 from kavach.config import get_settings  # noqa: E402
 from kavach.detection.endpoint_outage import QUERIES as F01_QUERIES  # noqa: E402
@@ -76,7 +77,15 @@ from kavach.rca.evidence import FRAME_ERROR_RATIO_CEILING  # noqa: E402
 from kavach.target import TargetClient, TargetEndpoints  # noqa: E402
 from kavach.verification import fast  # noqa: E402
 
-FAST_SET = CONTROL_PLANE / "kavach" / "verification" / "fast_set.yaml"
+# The set the TARGET declares (simple-rag: fast_set.yaml, unchanged; Fabric:
+# fabric_fast_set.yaml). Hardcoding simple-rag's set refused every Fabric run.
+# No manifest (CI clones Kavach alone): simple-rag's set, so this module still
+# imports for unit tests. ponytail: a live run cannot reach a target this way -
+# `declared_faults()` reads the same file and raises before anything injects.
+_MANIFEST = Path(get_settings().target_path) / "kavach.yaml"
+FAST_SET = CONTROL_PLANE / (
+    load_manifest(_MANIFEST).verification.fast.set if _MANIFEST.is_file()
+    else "kavach/verification/fast_set.yaml")
 API = "http://127.0.0.1:8080"
 TARGET = "http://127.0.0.1:8000"
 PROM = "http://127.0.0.1:9091"
@@ -131,7 +140,11 @@ def build(fault_class: str, client: TargetClient) -> Fault:
     if fault_class == "F06":
         return F06RetrievalCollapse(client, corpus_probe=corpus)
     if fault_class == "F07":
-        return F07PromptRegression(client, prompts_dir(), corpus_probe=corpus)
+        # The file and the bad text depend on the target (ADR 0036).
+        project = load_manifest(
+            Path(get_settings().target_path) / "kavach.yaml").project.name
+        return F07PromptRegression(client, prompts_dir(), corpus_probe=corpus,
+                                   **f07_edit_for(project))
     if fault_class == "F08":
         return F08ConfigRegression(client, corpus_probe=corpus)
     # Was a silent fall-through to F08: asking for any other class quietly
@@ -273,21 +286,36 @@ def drain(client: TargetClient, max_rounds: int = 40) -> tuple[bool, float]:
     return False, round(time.time() - t0, 1)
 
 
-def warm_up_f01(client: TargetClient, max_rounds: int = 6) -> float:
+def warm_up_f01(client: TargetClient, max_rounds: int = 6,
+                min_window_s: float = 150.0) -> float:
     """F01 reads a two-minute error ratio, so it needs load too.
 
     The first version warmed up F06 only, so F01 was measured before its own
     signal existed: at 15s the error ratio had not crossed, F06 claimed on the
     collapsed grounding an outage also produces, and the run recorded F06 for
     an F01 fault.
+
+    Rounds alone were not enough on a target that refuses instantly (Fabric,
+    2026-12-08): six rounds took seconds, the healthy calls from just before
+    injection were still inside the 2m window, and the ratio sat at 31-41%.
+    So after `max_rounds` it keeps going, a round every 5 s, until the window
+    has held only fault-time traffic (`min_window_s`, 2m + one scrape). The
+    first `max_rounds` rounds are unchanged, so a target that crosses there
+    (simple-rag) is timed exactly as before. The detector's 0.50 is untouched;
+    the time spent here counts against MTTD.
     """
     t0 = time.time()
-    for _ in range(max_rounds):
+    rounds = 0
+    while True:
         fast.run(client, FAST_SET, check_health=False)
+        rounds += 1
         v = promql(ERROR_RATIO)
         if v is not None and v >= 0.50:
             return round(time.time() - t0, 1)
-    return round(time.time() - t0, 1)
+        if rounds >= max_rounds:
+            if time.time() - t0 >= min_window_s:
+                return round(time.time() - t0, 1)
+            time.sleep(5)
 
 
 def warm_up_f02(client: TargetClient, max_rounds: int = 6) -> float:

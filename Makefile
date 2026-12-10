@@ -74,7 +74,10 @@ setup: .env
 
 # --- Stacks ------------------------------------------------------------------
 
-up:
+# gen-client first: the console image builds from apps/console/lib/api/, which
+# is generated and git-ignored, so a fresh clone's `make up` failed with a type
+# error (found bringing up a second machine, 2026-12-08).
+up: gen-client
 	$(COMPOSE) up -d --build --remove-orphans
 
 down:

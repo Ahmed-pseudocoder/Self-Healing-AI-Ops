@@ -126,6 +126,27 @@ def matches(stored_rca: dict[str, Any], bench: dict[str, str]) -> bool:
     return not (bench["llm_class"] and stored_llm != bench["llm_class"])
 
 
+SNAPSHOT_RCA = ("evidence", "deterministic", "model", "diagnosis")
+
+
+def snapshot(frames: list[str], stored: dict[str, dict[str, Any]],
+             truth: dict[str, dict[str, str]]) -> dict[str, Any]:
+    """Everything a replay reads about each frame, in frame order: the
+    evidence and detection it is diagnosed from, the live answer it is
+    checked against, and the injected class it is scored against."""
+    return {i: {"truth": truth[i]["injected"],
+                "rca": {k: (stored[i].get("rca") or {}).get(k) for k in SNAPSHOT_RCA}}
+            for i in frames}
+
+
+def from_snapshot(snap: dict[str, Any]) -> tuple[
+        list[str], dict[str, dict[str, Any]], dict[str, dict[str, str]]]:
+    """`snapshot` inverted into the shapes the store path produces."""
+    return (list(snap),
+            {i: {"rca": s["rca"]} for i, s in snap.items()},
+            {i: {"injected": s["truth"]} for i, s in snap.items()})
+
+
 def sample(frames: dict[str, str], per_class: int) -> list[str]:
     """A seeded, class-stratified sample, so every model sees the same frames."""
     rng = random.Random(SEED)
@@ -232,44 +253,58 @@ def main() -> int:
     args = ap.parse_args()
 
     settings = get_settings()
-    store = IncidentStore(settings.database_url)
-    if not store.init():
-        raise SystemExit(f"incident store unavailable: {store.unavailable_reason}")
-    truth = ground_truth()
-    stored: dict[str, dict[str, Any]] = {}
-    mismatched = 0
-    for iid, bench in truth.items():
-        rec = store.get(iid)
-        rca = (rec or {}).get("rca") or {}
-        if not ((rca.get("evidence") or {}).get("items") and rca.get("deterministic")):
-            continue
-        if not matches(rca, bench):
-            mismatched += 1
-            continue
-        stored[iid] = rec or {}
     out = Path(args.out)
-    print(f"{mismatched} stored rows dropped: another day's run under a reused ID")
     # THE FRAME LIST IS FROZEN ON FIRST USE. The sample is drawn from every
     # bench report on disk, so a bench finishing between two runs changes it:
     # on 2026-11-21 phase 2 drew a set sharing 8 of 30 frames with phase 1.
     retry_from = Path(args.retry_no_answer_from) if args.retry_no_answer_from else None
     frames_file = (retry_from or out).with_suffix(".frames.json")
-    if retry_from and not frames_file.exists():
+    content_file = (retry_from or out).with_suffix(".frames-content.json")
+    if retry_from and not (frames_file.exists() or content_file.exists()):
         raise SystemExit(f"{frames_file.name} not found: a retry uses the earlier run's frames")
     retry = (no_answer_frames(retry_from.read_text(encoding="utf-8").splitlines())
              if retry_from else None)
-    if frames_file.exists():
-        frames = list(json.loads(frames_file.read_text(encoding="utf-8")))
-        missing = [i for i in frames if i not in stored]
-        if missing:
-            raise SystemExit(f"pinned frames no longer usable: {missing}")
-        print(f"{len(frames)} frames pinned in {frames_file.name}", flush=True)
+    # THE FRAMES' FULL CONTENT IS SAVED BESIDE THE RESULTS, and read back in
+    # preference to the incident store. Run 1 kept only the IDs, and its
+    # frames went with the store when the laptop was formatted (2026-12-06):
+    # its 31 unanswered frames can never be asked again.
+    if content_file.exists():
+        frames, stored, truth = from_snapshot(
+            json.loads(content_file.read_text(encoding="utf-8")))
+        print(f"{len(frames)} frames read from {content_file.name}; "
+              f"the incident store is not used", flush=True)
     else:
-        frames = sample({i: truth[i]["injected"] for i in stored}, args.per_class)
-        frames_file.write_text(json.dumps(frames, indent=1) + "\n", encoding="utf-8")
-        print(f"{len(stored)} stored frames with a known injected fault; {len(frames)} "
-              f"sampled ({args.per_class} per class, seed {SEED}), pinned in "
-              f"{frames_file.name}", flush=True)
+        store = IncidentStore(settings.database_url)
+        if not store.init():
+            raise SystemExit(f"incident store unavailable: {store.unavailable_reason}")
+        truth = ground_truth()
+        stored = {}
+        mismatched = 0
+        for iid, bench in truth.items():
+            rec = store.get(iid)
+            rca = (rec or {}).get("rca") or {}
+            if not ((rca.get("evidence") or {}).get("items") and rca.get("deterministic")):
+                continue
+            if not matches(rca, bench):
+                mismatched += 1
+                continue
+            stored[iid] = rec or {}
+        print(f"{mismatched} stored rows dropped: another day's run under a reused ID")
+        if frames_file.exists():
+            frames = list(json.loads(frames_file.read_text(encoding="utf-8")))
+            missing = [i for i in frames if i not in stored]
+            if missing:
+                raise SystemExit(f"pinned frames no longer usable: {missing}")
+            print(f"{len(frames)} frames pinned in {frames_file.name}", flush=True)
+        else:
+            frames = sample({i: truth[i]["injected"] for i in stored}, args.per_class)
+            frames_file.write_text(json.dumps(frames, indent=1) + "\n", encoding="utf-8")
+            print(f"{len(stored)} stored frames with a known injected fault; {len(frames)} "
+                  f"sampled ({args.per_class} per class, seed {SEED}), pinned in "
+                  f"{frames_file.name}", flush=True)
+        content_file.write_text(json.dumps(snapshot(frames, stored, truth), indent=1) + "\n",
+                                encoding="utf-8")
+        print(f"frames saved in full to {content_file.name}", flush=True)
 
     done: set[tuple[str, str]] = set()
     if out.exists():

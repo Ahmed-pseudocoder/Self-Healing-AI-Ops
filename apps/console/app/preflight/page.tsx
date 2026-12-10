@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Icon } from "@/components/ui/Icon";
+import { Empty, RetainedNotice, Unreachable } from "@/components/ui/Page";
 import { Rail } from "@/components/ui/Rail";
 import { api, type Preflight } from "@/lib/api";
 import { useSystem } from "@/lib/live";
@@ -19,19 +20,26 @@ import { useSystem } from "@/lib/live";
 export default function PreflightPage() {
   const { system } = useSystem();
   const [report, setReport] = useState<Preflight | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState("");
+  const [lastReceivedAt, setLastReceivedAt] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await api.GET("/v1/preflight");
-    setLoading(false);
-    if (error || !data) {
+    try {
+      const { data, error } = await api.GET("/v1/preflight");
+      if (error || !data) {
+        setFailed("Could not run preflight. Is the control plane up?");
+        return;
+      }
+      setFailed("");
+      setReport(data);
+      setLastReceivedAt(new Date().toISOString());
+    } catch {
       setFailed("Could not run preflight. Is the control plane up?");
-      return;
+    } finally {
+      setLoading(false);
     }
-    setFailed("");
-    setReport(data);
   }, []);
 
   useEffect(() => {
@@ -46,25 +54,20 @@ export default function PreflightPage() {
         current="/preflight"
       />
 
-      <main
-        className="k-scroll"
-        style={{
-          flex: 1,
-          padding: "var(--k-space-5) var(--k-space-6)",
-          minWidth: 0,
-        }}
-      >
+      <main className="k-scroll k-page-main">
         <header
           style={{
             display: "flex",
+            flexWrap: "wrap",
             alignItems: "baseline",
             justifyContent: "space-between",
-            gap: "var(--k-space-4)",
+            gap: "var(--k-space-3) var(--k-space-4)",
             marginBottom: "var(--k-space-4)",
             maxWidth: 1040,
+            minWidth: 0,
           }}
         >
-          <div>
+          <div style={{ minWidth: 0 }}>
             <h1>Onboarding and preflight</h1>
             <p className="k-sm k-muted" style={{ margin: "4px 0 0", maxWidth: "72ch" }}>
               Every check is read-only. A skipped check blocks enablement, because
@@ -88,10 +91,21 @@ export default function PreflightPage() {
           </button>
         </header>
 
-        {failed && (
-          <p role="alert" className="k-sm" style={{ color: "var(--k-risk-high)" }}>
-            {failed}
-          </p>
+        {failed && !report && (
+          <Unreachable message={failed} onRetry={() => void load()} />
+        )}
+
+        {failed && report && (
+          <RetainedNotice
+            ageIso={lastReceivedAt}
+            scope={`configured target ${report.project} · ${report.checks.length} preflight checks`}
+            detail={failed}
+            onRetry={() => void load()}
+          />
+        )}
+
+        {loading && !report && !failed && (
+          <Empty>Running read-only preflight checks against the configured target…</Empty>
         )}
 
         {report && (
@@ -100,6 +114,7 @@ export default function PreflightPage() {
               className="k-sm"
               style={{
                 display: "inline-flex",
+                flexWrap: "wrap",
                 alignItems: "center",
                 gap: 8,
                 margin: "0 0 var(--k-space-4)",
@@ -110,6 +125,7 @@ export default function PreflightPage() {
                   ? "var(--k-risk-low-bg)"
                   : "var(--k-risk-high-bg)",
                 color: report.passed ? "var(--k-risk-low)" : "var(--k-risk-high)",
+                maxWidth: "100%",
               }}
             >
               <Icon name={report.passed ? "check" : "cross"} />
@@ -119,92 +135,104 @@ export default function PreflightPage() {
             </p>
 
             {report.error && (
-              <p className="k-sm" style={{ color: "var(--k-risk-high)" }}>
+              <p className="k-sm" style={{ color: "var(--k-risk-high)", overflowWrap: "anywhere" }}>
                 {report.error}
               </p>
             )}
 
-            <table
-              className="k-sm"
-              style={{
-                width: "100%",
-                maxWidth: 1040,
-                borderCollapse: "collapse",
-                textAlign: "left",
-              }}
-            >
-              <caption className="k-sr-only">
-                Preflight checks for {report.project}, with status and remediation.
-              </caption>
-              <thead>
-                <tr className="k-xs k-faint">
-                  <th scope="col" style={{ padding: "8px", fontWeight: 500, width: 90 }}>
-                    Status
-                  </th>
-                  <th scope="col" style={{ padding: "8px", fontWeight: 500, width: 260 }}>
-                    Check
-                  </th>
-                  <th scope="col" style={{ padding: "8px", fontWeight: 500 }}>
-                    Detail
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.checks.map((check) => {
-                  const colour = check.skipped
-                    ? "var(--k-risk-med)"
-                    : check.passed
-                      ? "var(--k-risk-low)"
-                      : "var(--k-risk-high)";
-                  return (
-                    <tr
-                      key={check.name}
-                      style={{ borderTop: "1px solid var(--k-border-subtle)" }}
-                    >
-                      <td style={{ padding: "8px", verticalAlign: "top" }}>
-                        <span
-                          className="k-xs"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 6,
-                            color: colour,
-                          }}
-                        >
-                          <Icon
-                            name={
-                              check.skipped
-                                ? "info"
-                                : check.passed
-                                  ? "check"
-                                  : "cross"
-                            }
-                          />
-                          {check.status}
-                        </span>
-                      </td>
-                      <td
-                        className="k-mono-sm"
-                        style={{ padding: "8px", verticalAlign: "top" }}
-                      >
-                        {check.name}
-                      </td>
-                      <td style={{ padding: "8px", verticalAlign: "top" }}>
-                        <span className="k-muted">{check.detail}</span>
-                        {check.remediation && !check.passed && (
-                          <span
-                            className="k-mono-sm"
-                            style={{ display: "block", marginTop: 4, color: colour }}
-                          >
-                            {check.remediation}
-                          </span>
-                        )}
-                      </td>
+            {report.checks.length === 0 ? (
+              <Empty>No preflight checks reported for {report.project}.</Empty>
+            ) : (
+              <div
+                className="k-scroll-x"
+                style={{
+                  maxWidth: 1040,
+                  border: "1px solid var(--k-border)",
+                  borderRadius: "var(--k-radius-sm)",
+                }}
+              >
+                <table
+                  className="k-sm"
+                  style={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    textAlign: "left",
+                  }}
+                >
+                  <caption className="k-sr-only">
+                    Preflight checks for {report.project}, with status and remediation.
+                  </caption>
+                  <thead>
+                    <tr className="k-xs k-faint">
+                      <th scope="col" style={{ padding: "8px", fontWeight: 500, whiteSpace: "nowrap" }}>
+                        Status
+                      </th>
+                      <th scope="col" style={{ padding: "8px", fontWeight: 500, minWidth: 160 }}>
+                        Check
+                      </th>
+                      <th scope="col" style={{ padding: "8px", fontWeight: 500, minWidth: 220 }}>
+                        Detail
+                      </th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {report.checks.map((check) => {
+                      const colour = check.skipped
+                        ? "var(--k-risk-med)"
+                        : check.passed
+                          ? "var(--k-risk-low)"
+                          : "var(--k-risk-high)";
+                      return (
+                        <tr
+                          key={check.name}
+                          style={{ borderTop: "1px solid var(--k-border-subtle)" }}
+                        >
+                          <td style={{ padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" }}>
+                            <span
+                              className="k-xs"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 6,
+                                color: colour,
+                              }}
+                            >
+                              <Icon
+                                name={
+                                  check.skipped
+                                    ? "info"
+                                    : check.passed
+                                      ? "check"
+                                      : "cross"
+                                }
+                              />
+                              {check.status}
+                            </span>
+                          </td>
+                          <td
+                            className="k-mono-sm"
+                            style={{ padding: "8px", verticalAlign: "top", overflowWrap: "anywhere" }}
+                          >
+                            {check.name}
+                          </td>
+                          <td style={{ padding: "8px", verticalAlign: "top", overflowWrap: "anywhere" }}>
+                            <span className="k-muted">{check.detail}</span>
+                            {check.remediation && !check.passed && (
+                              <span
+                                className="k-mono-sm"
+                                style={{ display: "block", marginTop: 4, color: colour, overflowWrap: "anywhere" }}
+                              >
+                                {check.remediation}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </>
         )}
       </main>

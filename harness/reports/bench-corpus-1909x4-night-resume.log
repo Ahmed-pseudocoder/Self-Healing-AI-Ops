@@ -1,0 +1,164 @@
+[2026-11-20T20:40:01Z] keep-awake helper started (corrected decimal flags)
+[2026-11-20T20:40:02Z] pre-check: corpus 1909/4, newest baseline baseline-simple-rag-20261120T182536+0000.json
+[2026-11-20T20:40:02Z] bench: rounds 2-5, 5 classes x 4 reps (numbered rep 1-4 in this file)
+==============================================================================
+make bench - live metrics over repeated injections
+==============================================================================
+  mode               APPROVAL
+  corpus             {'chunks': 1909.0, 'files': 4.0}
+  EXPERIMENT         expecting {'chunks': 1909.0, 'files': 4.0}, not the paper's {'chunks': 30.0, 'files': 2.0}; written to ../../harness/reports/bench-corpus-1909x4-night-rounds2-5.json
+  plan               5 classes x 4 reps = 20 injections
+  estimated runtime  ~8.0h, paced under permit()'s blast radius. Unattended by design.
+
+  RCA model          openai/gpt-oss-120b via groq, backup gemini-2.5-flash via gemini
+
+  rep 1 F01  detect=40.6s llm=F01(0.92)->switch_llm_endpoint resolved=True mttr=73.0 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 1 F02  detect=329.1s llm=F02(0.92)->switch_llm_endpoint resolved=True mttr=452.2 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 4 incidents in the last hour, limit 5. Waiting 50.1 min for the window to slide. Nothing is being reset.
+  rep 1 F06  detect=74.0s llm=F06(0.95)->rollback_config resolved=True mttr=135.5 false_heal=False clean=True by=gemini-2.5-flash via gemini
+    pacing: 4 incidents in the last hour, limit 5. Waiting 3.0 min for the window to slide. Nothing is being reset.
+  rep 1 F07  detect=14.1s llm=F07(0.9)->rollback_prompt resolved=True mttr=75.8 false_heal=False clean=True by=gemini-2.5-flash via gemini
+    pacing: 4 incidents in the last hour, limit 5. Waiting 53.4 min for the window to slide. Nothing is being reset.
+  rep 1 F08  detect=14.3s llm=F08(0.92)->rollback_config resolved=True mttr=54.6 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 4 incidents in the last hour, limit 5. Waiting 3.3 min for the window to slide. Nothing is being reset.
+  rep 2 F01  detect=28.5s llm=F01(0.95)->switch_llm_endpoint resolved=True mttr=79.1 false_heal=False clean=True by=gemini-2.5-flash via gemini
+    pacing: 4 incidents in the last hour, limit 5. Waiting 53.4 min for the window to slide. Nothing is being reset.
+  rep 2 F02  detect=327.2s llm=F02(0.92)->switch_llm_endpoint resolved=True mttr=445.4 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+  rep 2 F06  detect=54.9s llm=F06(0.95)->rollback_config resolved=True mttr=113.4 false_heal=False clean=True by=gemini-2.5-flash via gemini
+    pacing: 4 incidents in the last hour, limit 5. Waiting 52.5 min for the window to slide. Nothing is being reset.
+  rep 2 F07  detect=14.9s llm=-(None)->- resolved=False mttr=None false_heal=False clean=True by=-
+    pacing: 4 incidents in the last hour, limit 5. Waiting 0.6 min for the window to slide. Nothing is being reset.
+  rep 2 F08  detect=15.0s llm=F08(0.92)->rollback_config resolved=True mttr=54.7 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 2.8 min for the window to slide. Nothing is being reset.
+    pacing: 4 incidents in the last hour, limit 5. Waiting 0.6 min for the window to slide. Nothing is being reset.
+  rep 3 F01  detect=28.4s llm=-(None)->- resolved=False mttr=None false_heal=False clean=True by=-
+    pacing: 4 incidents in the last hour, limit 5. Waiting 52.9 min for the window to slide. Nothing is being reset.
+  rep 3 F02  detect=328.2s llm=F02(0.9)->switch_llm_endpoint resolved=True mttr=467.3 false_heal=False clean=True by=gemini-2.5-flash via gemini
+  rep 3 F06  detect=75.3s llm=F06(0.9)->rollback_config resolved=True mttr=134.2 false_heal=False clean=True by=gemini-2.5-flash via gemini
+    pacing: 4 incidents in the last hour, limit 5. Waiting 52.2 min for the window to slide. Nothing is being reset.
+  rep 3 F07  detect=14.1s llm=F07(0.92)->rollback_prompt resolved=True mttr=57.8 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 5 incidents in the last hour, limit 5. Waiting 0.2 min for the window to slide. Nothing is being reset.
+    pacing: 4 incidents in the last hour, limit 5. Waiting 4.4 min for the window to slide. Nothing is being reset.
+  rep 3 F08  detect=13.3s llm=F08(0.9)->rollback_config resolved=True mttr=72.8 false_heal=False clean=True by=gemini-2.5-flash via gemini
+    pacing: 4 incidents in the last hour, limit 5. Waiting 52.3 min for the window to slide. Nothing is being reset.
+  rep 4 F01  detect=52.7s llm=F01(0.86)->switch_llm_endpoint resolved=True mttr=88.0 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 4 incidents in the last hour, limit 5. Waiting 3.6 min for the window to slide. Nothing is being reset.
+  rep 4 F02  detect=327.3s llm=F02(0.95)->switch_llm_endpoint resolved=False mttr=None false_heal=False clean=True by=gemini-2.5-flash via gemini
+    pacing: 4 incidents in the last hour, limit 5. Waiting 47.6 min for the window to slide. Nothing is being reset.
+  rep 4 F06  detect=54.2s llm=F06(0.94)->rollback_config resolved=True mttr=94.9 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+    pacing: 4 incidents in the last hour, limit 5. Waiting 6.6 min for the window to slide. Nothing is being reset.
+  rep 4 F07  detect=14.6s llm=F07(0.9)->rollback_prompt resolved=True mttr=69.8 false_heal=False clean=True by=gemini-2.5-flash via gemini
+    pacing: 4 incidents in the last hour, limit 5. Waiting 50.2 min for the window to slide. Nothing is being reset.
+  rep 4 F08  detect=13.8s llm=F08(0.93)->rollback_config resolved=True mttr=54.7 false_heal=False clean=True by=openai/gpt-oss-120b via groq
+
+==============================================================================
+METRICS  (PRD section 10)
+==============================================================================
+  DENOMINATOR: 5 fault classes x 4 reps = 20 injections, 20 usable
+  Classes: F01, F02, F06, F07, F08. Not the seven PRD section 6
+  assumed: F05 dropped, F03 never had an injector, F09 closed on
+  measurement as not injectable. F02 restored by ADR 0023.
+
+  metric                             value              target
+  detection rate                     100% (20/20)       >= 95%
+  localization (service)             100% (20/20)       >= 80%
+  RCA accuracy (LLM own answer)      90% (18/20)        >= 75%
+    of which: fault class named      90% (18/20)        the figure above
+    no answer returned               10% (2/20)         provider failure, not a class
+    repair action correct            90% (18/20)        no target yet
+    answer is self-consistent        89% (16/18)        measured, NOT enforced
+  auto-resolution rate               85% (17/20)        >= 70% of LOW
+  FALSE HEALING                      0% (0/20)          <= 5%
+  rollback correctness               n/a                100%
+  MTTD (median)                      34.5s              < 30s
+    first verdict (median)           48.5s              detect+RCA+gate, no target
+  MTTR (median)                      79.1s              < 180s
+  audit completeness                 100% (17/17)       100%
+  audit chain intact                 True               True
+  target state clean after run       100% (20/20)       100%
+
+------------------------------------------------------------------------------
+CONDITIONALS (PRD section 10.1) - the part a reviewer asks about
+------------------------------------------------------------------------------
+  P(heal | diagnosis correct)  94% (17/18)
+  P(heal | diagnosis WRONG)    n/a
+  P(heal | NO diagnosis)       0% (0/2)
+  P(diagnosis correct | heal)  100% (17/17)
+
+  A high auto-resolution rate next to a high P(heal | wrong) means a
+  symptom-matcher with an LLM attached. Report both or neither.
+
+------------------------------------------------------------------------------
+LOCALIZATION, WITH ITS DENOMINATOR (PRD section 10.2)
+------------------------------------------------------------------------------
+  Every implemented fault lands on `backend`, so this is a 1-way
+  choice dressed as a 5-way one. Stated first because a reviewer
+  finds it in one question.
+    F01 -> backend    4
+    F02 -> backend    4
+    F06 -> backend    4
+    F07 -> backend    4
+    F08 -> backend    4
+
+------------------------------------------------------------------------------
+DETERMINISTIC CROSS-CHECK
+------------------------------------------------------------------------------
+  LLM diagnoses refused: 0/20
+
+------------------------------------------------------------------------------
+CLASS ACCURACY IS NOT ACTION ACCURACY
+------------------------------------------------------------------------------
+                        action right    action wrong    
+  class right           18              0               
+  class wrong           0               0               
+
+  `RCA accuracy` is the class row totals. The top-right cell is the
+  one it cannot see: a correct fault class with a repair that class
+  may not use. The gate catches it; the metric scores it correct.
+
+  fault_name matches its own class code: 16/18
+    F08 emitted with name 'Configuration regression' (catalogue says 'Configuration or environment regression')
+
+  NOTHING IN THE GATE READS THIS. `deterministic_agreement`
+  compares the class CODE; no check compares the name beside
+  it. An incoherent pair is the model contradicting itself,
+  and it can still heal correctly - which is the finding.
+  Enforcing it would reject those diagnoses; that is a
+  decision about the system, not a measurement of it.
+
+  Escalation reasons, verbatim from the validator:
+    F07 rep 2: LLM diagnosis rejected by deterministic validation: schema_valid: LLM call failed: primary failed: groq call failed: <urlopen error [Errno -3] Temporary failure in name resolution>; backup failed: gemini call failed: <urlopen error [Errno -3] Temporary failure in name resolution>
+    F01 rep 3: LLM diagnosis rejected by deterministic validation: schema_valid: LLM call failed: primary failed: groq returned HTTP 400: {"error":{"message":"Failed to generate JSON. Please adjust your prompt. See 'failed_generation' for more details.","type":"invalid_request_error","code":"json_validate_failed","failed_generation":"{\"fault_class\":\"F01\",\"fault_name\":\"Primary LLM endpoint outage\",\"service\":\"backend\",\"conf; backup failed: gemini call failed: <urlopen error [Errno -3] Temporary failure in name resolution>
+    F02 rep 4: detection returned INSUFFICIENT_EVIDENCE; no repair is proposed from an undiagnosed fault: the fast set failed but only 0.0% of LLM calls errored, so the model is being reached and this is not an endpoint outage. A failover would move a working endpoint and fix nothing; 0.0 generation calls completed in the window; a latency quantile over none is undefined. A slow call is only observed when it ends; the fast set failed but grounding metrics look healthy; the cause is not retrieval collapse
+
+------------------------------------------------------------------------------
+THROUGHPUT CEILING (FR-16), measured not assumed
+------------------------------------------------------------------------------
+  permit() allows 5 incident starts per sliding
+  hour and an approved heal costs 2. This bench
+  waited 490 minutes in total to stay
+  underneath it. Nothing was reset, raised or disabled.
+  => Kavach performs at most 2 approved heals per hour
+     and halts rather than widening. That is a demo constraint as
+     much as an operational one.
+
+  artifact ..\..\harness\reports\bench-corpus-1909x4-night-rounds2-5.json
+[2026-11-21T05:57:57Z] bench exit 0
+[2026-11-21T05:57:57Z] restore the paper's corpus
+F01  clear already
+F02  clear already
+F06  clear already
+F07  clear already
+F08  clear already
+DELETE 1879
+[2026-11-21T05:57:59Z] moved baseline-simple-rag-20261120T182536+0000.json to dox-extra
+[2026-11-21T05:57:59Z] baseline now in use: baseline-simple-rag-20261017T163257+0000.json
+[2026-11-21T05:58:29Z] corpus restored: 30/2
+[2026-11-21T05:58:29Z] make check on the restored setup
+838 passed, 1 warning in 65.98s (0:01:05)
+[2m Test Files [22m [1m[32m9 passed[39m[22m[90m (9)[39m
+[2m      Tests [22m [1m[32m143 passed[39m[22m[90m (143)[39m
+check: OK
+[2026-11-21T06:00:05Z] DONE bench_rc=0 make_check_rc=0 corpus=30/2
+ERROR: Invalid argument/option - 'C:/Program Files/Git/Delete'.
+Type "SCHTASKS /QUERY /?" for usage.

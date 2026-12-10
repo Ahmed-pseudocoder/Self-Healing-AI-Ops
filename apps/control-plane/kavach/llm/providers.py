@@ -120,6 +120,9 @@ PROVIDERS: dict[str, Provider] = {
         key_env="KAVACH_OPENROUTER_API_KEY",
         default_model="anthropic/claude-sonnet-4.5",
         note="one key, most models; model string selects the vendor",
+        # 4096, not the 2048 default (ADR 0034): Nemotron's two failed
+        # diagnoses in the model comparison both stopped at exactly 2048.
+        max_output_tokens=4096,
     ),
     "groq": Provider(
         name="groq",
@@ -135,6 +138,9 @@ PROVIDERS: dict[str, Provider] = {
              "chat-capable ids on 2026-11-09 were openai/gpt-oss-120b, "
              "openai/gpt-oss-20b, openai/gpt-oss-safeguard-20b, "
              "qwen/qwen3.8-27b and allam-2-7b.",
+        # 4096, not the 2048 default (ADR 0034): the live model's longest
+        # diagnosis used 1546, and gpt-oss-20b's failures cleared at 8192.
+        max_output_tokens=4096,
     ),
     "gemini": Provider(
         name="gemini",

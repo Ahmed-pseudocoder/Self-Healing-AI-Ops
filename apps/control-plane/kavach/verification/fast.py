@@ -37,16 +37,22 @@ class CaseResult:
     sources_block: bool
     latency_s: float
     error: str = ""
+    # ADR 0035 4(a). False only for a target with no retrieval, declared per
+    # case in its fast set. Default True: simple-rag is unchanged.
+    require_sources: bool = True
 
     @property
     def passed(self) -> bool:
-        """All three must hold.
+        """All three must hold, unless the case declares `require_sources: false`.
 
-        sources_block is not optional: an answer the model produced from its own
-        parameters would satisfy the other two while proving nothing about
-        retrieval, and would report healthy with retrieval destroyed.
+        For a RAG target sources_block is not optional: an answer the model produced
+        from its own parameters would satisfy the other two while proving nothing
+        about retrieval, and would report healthy with retrieval destroyed. A target
+        with no retrieval has no sources block to show, and its cases must use
+        facts the model cannot know without the target, for the same reason.
         """
-        return self.keyword_present and self.non_refusal and self.sources_block
+        grounded = self.sources_block or not self.require_sources
+        return self.keyword_present and self.non_refusal and grounded
 
 
 @dataclass
@@ -97,6 +103,8 @@ class FastVerificationResult:
                     "sources_block": c.sources_block,
                     "latency_s": round(c.latency_s, 2),
                     "error": c.error,
+                    # Only when set, so simple-rag's stored records are unchanged.
+                    **({} if c.require_sources else {"require_sources": False}),
                 }
                 for c in self.cases
             ],
@@ -206,12 +214,14 @@ def run(
         cid = str(case.get("id", "?"))
         q = str(case["question"])
         kw = str(case["expected_keyword"])
+        need_sources = bool(case.get("require_sources", True))
         t0 = time.perf_counter()
         try:
             answer = client.ask(q)
         except TargetError as exc:
             return CaseResult(cid, q, kw, False, False, False,
-                              time.perf_counter() - t0, str(exc))
+                              time.perf_counter() - t0, str(exc),
+                              require_sources=need_sources)
         low = answer.lower()
         return CaseResult(
             case_id=cid, question=q, expected_keyword=kw,
@@ -219,6 +229,7 @@ def run(
             non_refusal=not any(m in low for m in refusal_markers),
             sources_block=sources_marker in low,
             latency_s=time.perf_counter() - t0,
+            require_sources=need_sources,
         )
 
     started = time.perf_counter()

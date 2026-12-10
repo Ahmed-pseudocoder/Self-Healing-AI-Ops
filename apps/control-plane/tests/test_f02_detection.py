@@ -168,3 +168,24 @@ def test_ev_v00_says_when_the_cases_ran_at_once() -> None:
     assert fast_set_summary(r) == (
         "FAIL: health FAIL, 100% of cases passed, took 83s with all cases "
         "asked at once, within the 120s budget")
+
+
+def test_the_floor_is_twice_the_target_s_declared_slo() -> None:
+    """ADR 0038. Fabric declares 10.0s, so a 15s p95 is not F02 there; with no
+    SLO given, or simple-rag's 4.0s, the floor and its wording are unchanged."""
+    p95_15 = {**SLOW, "generation_p95_s": 15.0}
+    assert evaluate(p95_15, False, 0.0).verdict is Verdict.FAULT
+    d = evaluate({**p95_15, "llm_latency_slo_s": 10.0}, False, 0.0)
+    assert d.verdict is not Verdict.FAULT
+    assert any("20.0s" in r for r in d.reasons)
+    for metrics in (SLOW, {**SLOW, "llm_latency_slo_s": 4.0}):
+        e = next(x for x in evaluate(metrics, False, 0.0).evidence
+                 if x.kind == "generation_p95_s")
+        assert e.expected == "> 8.0s (2 x the declared 4.0s SLO)"
+
+
+def test_collect_carries_the_declared_slo_only_when_given() -> None:
+    sig = Signals(prometheus_url="u", promql=lambda _u, _q: 1.0)
+    assert "llm_latency_slo_s" not in collect(sig)
+    sig = Signals(prometheus_url="u", promql=lambda _u, _q: 1.0, llm_latency_slo_s=10.0)
+    assert collect(sig)["llm_latency_slo_s"] == 10.0

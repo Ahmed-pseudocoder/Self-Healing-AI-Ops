@@ -107,7 +107,7 @@ The consequence is stated rather than hidden: the benchmark denominator is
 **The safety engine.** A ten-step gate. Deny-list before allow-list, so adding
 an action to `allowed_actions` cannot enable a denied mutation. Four verdicts:
 `ALLOW_AUTO`, `REQUIRE_SANDBOX`, `REQUIRE_APPROVAL`, `DENY`. A blast radius of
-five incident starts per sliding hour, where an approved heal costs two.
+five incidents per sliding hour, counted once per heal, when its action executes.
 
 **Recoverability.** Every action declares an inverse, and an action without one
 *cannot be registered* — `register()` raises at import time, so the failure
@@ -1110,11 +1110,15 @@ blast-radius window to slide; runs B, C and D spent 445, 443 and 447 minutes —
 **7.4, 7.4 and 7.5 hours** — out of 8.2 each. The difference in run A is its
 longer per-incident work, not a different limiter; nothing about the limiter
 changed between any of them, and the four-minute spread across B/C/D is the
-limiter being the same mechanism four times. `permit()` allows five incident starts per
-sliding hour and an approved heal costs two, so Kavach performs **at most two
-approved heals per hour** and halts rather than widening. That is a demo
-constraint as much as an operational one, and it is the reason the bench ran
-overnight instead of in twenty minutes.
+limiter being the same mechanism four times. **Correction (2026-12-08):** that
+limiter was the bench's own pacer, not `permit()`. The pacer assumed an approved
+heal costs two of `permit()`'s five incidents per sliding hour. It costs one:
+`BlastRadius.record` runs only from `record_execution`, after the action
+executes, so the parked plan never counts. The audit log confirms it — across
+573 permit decisions the live count never exceeded 4/5. Kavach therefore allows
+**up to five heals per hour** and halts rather than widening; the pacer now
+charges one per run, roughly halving bench wall time. The runs above were
+paced twice as conservatively as needed; their results are unaffected.
 
 ### 4.3 Decoder consistency, NOT diagnosis accuracy — `p6-*-rca*.json`
 

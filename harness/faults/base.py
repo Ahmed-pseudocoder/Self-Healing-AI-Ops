@@ -21,6 +21,22 @@ from datetime import UTC, datetime
 from typing import Any
 
 
+def refuse_undeclared(classes: list[str], declared: list[str] | None) -> None:
+    """Stop before injecting a class the target's manifest does not declare.
+
+    ADR 0035 4(c)/(d). `declared` is the manifest's `faults:`; None (absent)
+    means every class, simple-rag's case. Refused, not attempted: an injection
+    on a target where Kavach will never claim that class measures nothing.
+    """
+    if declared is None:
+        return
+    bad = [c for c in classes if c.upper() not in declared]
+    if bad:
+        raise SystemExit(
+            f"refused: {', '.join(bad)} not declared by the target "
+            f"(kavach.yaml faults: {', '.join(declared)})")
+
+
 @dataclass
 class InjectionRecord:
     fault_class: str

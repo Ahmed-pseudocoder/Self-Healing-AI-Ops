@@ -15,15 +15,20 @@ the published measurements describe a system that no longer exists.
 
 from __future__ import annotations
 
+import io
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from kavach.detection.endpoint_outage import QUERIES as F01_QUERIES
 from kavach.detection.retrieval_collapse import QUERIES as F06_QUERIES
+from kavach.onboarding import baseline, preflight
+from kavach.onboarding.baseline import SNAPSHOT_METRICS
 from kavach.promscope import (
     UnsafeProjectNameError,
     scope,
@@ -35,6 +40,10 @@ ALL_QUERIES = {
     "endpoint_outage": F01_QUERIES,
     "retrieval_collapse": F06_QUERIES,
     "evidence_frame": METRIC_QUERIES,
+    # ADR 0035 4(b): baseline and preflight now take the same opt-in scope.
+    "baseline_snapshot": SNAPSHOT_METRICS,
+    "corpus_fingerprint": {"chunks": "ragapp_corpus_chunks",
+                           "files": "ragapp_corpus_files"},
 }
 
 PROM = "http://localhost:9091"
@@ -49,6 +58,35 @@ def test_every_query_is_untouched_when_unscoped() -> None:
                 f"quality number in the report was measured with the original "
                 f"expression; changing it silently re-measures the system.")
             assert scope_all("", queries)[key] == expr
+
+
+class _Sent:
+    """Stands in for urlopen and records the PromQL each call sent."""
+
+    def __init__(self) -> None:
+        self.exprs: list[str] = []
+
+    def __call__(self, url: Any, timeout: float = 0) -> io.BytesIO:
+        url = getattr(url, "full_url", url)    # baseline passes a Request
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["query"][0]
+        self.exprs.append(q)
+        return io.BytesIO(json.dumps({"status": "success", "data": {
+            "result": [{"value": [0, "1"]}]}}).encode())
+
+
+@pytest.mark.parametrize("project", ["", "fabric"])
+def test_baseline_and_preflight_send_what_they_are_given(
+        monkeypatch: pytest.MonkeyPatch, project: str) -> None:
+    """Unset, the expressions on the wire are the originals, byte for byte."""
+    sent = _Sent()
+    monkeypatch.setattr(urllib.request, "urlopen", sent)
+    expr = 'sum(ragapp_llm_requests_total{outcome="ok"}) or vector(0)'
+    baseline._promql(PROM, expr, project=project)
+    m: Any = SimpleNamespace(slo=[SimpleNamespace(
+        name="s", expression=expr, comparator="<", threshold=1.0)])
+    preflight.check_slo_expressions(m, PROM, project)
+    assert sent.exprs == [scope(project, expr)] * 2
+    assert (sent.exprs[0] == expr) == (project == "")
 
 
 def test_a_bare_metric_gains_the_selector() -> None:

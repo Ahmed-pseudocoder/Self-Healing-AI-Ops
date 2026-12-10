@@ -28,12 +28,15 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from kavach.executor.adapters import docker as docker_adapter
 from kavach.promscope import scope
 from kavach.target import TargetClient, TargetError
 from kavach.verification.fast import FastVerificationResult
+
+if TYPE_CHECKING:
+    from kavach.onboarding.manifest import EvidenceContract
 
 # Signals the detector and RCA share, so both reason over the same numbers.
 METRIC_QUERIES: dict[str, str] = {
@@ -148,6 +151,13 @@ class EvidenceFrame:
     collected_at: str = ""
     items: list[EvidenceItem] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    # Facts the validator needs and the model does not (ADR 0038). None, as a
+    # hand-built frame leaves them, means the validator's original rules.
+    #   declared_corpus_chunks  the manifest's corpus fingerprint; 0 = no corpus
+    #   known_good              which captured known-goods exist: settings,
+    #                           prompts, rerank
+    declared_corpus_chunks: int | None = None
+    known_good: dict[str, bool] | None = None
 
     def add(self, **kw: Any) -> EvidenceItem:
         item = EvidenceItem(**kw)
@@ -175,9 +185,15 @@ class EvidenceFrame:
         return "\n".join(i.render() for i in self.items)
 
     def to_dict(self) -> dict[str, Any]:
+        extra: dict[str, Any] = {}
+        if self.declared_corpus_chunks is not None:
+            extra["declared_corpus_chunks"] = self.declared_corpus_chunks
+        if self.known_good is not None:
+            extra["known_good"] = self.known_good
         return {
             "collected_at": self.collected_at,
             "problems": self.problems,
+            **extra,
             "items": [
                 {"eid": i.eid, "kind": i.kind, "name": i.name, "value": i.value,
                  "expected": i.expected, "note": i.note}
@@ -299,7 +315,11 @@ def collect(
     baseline_settings: dict[str, Any] | None = None,
     baseline_config_hash: str = "",
     baseline_prompt_files: dict[str, Any] | None = None,
+    prompts_restorable: bool | None = None,
     project: str = "",
+    spec: EvidenceContract | None = None,
+    declared_services: list[str] | None = None,
+    declared_corpus_chunks: int | None = None,
 ) -> EvidenceFrame:
     """Build the frame from the live system.
 
@@ -321,8 +341,25 @@ def collect(
     config section to carry its own baseline would crowd out the logs.
     """
     frame = EvidenceFrame(
-        collected_at=datetime.now(UTC).isoformat(timespec="seconds")
+        collected_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        declared_corpus_chunks=declared_corpus_chunks,
+        known_good={"settings": bool(baseline_settings),
+                    # Check 9 asks "can this be rolled back?", which needs the
+                    # captured text, not just its digests. None: callers that
+                    # do not say keep the old meaning.
+                    "prompts": (bool(baseline_prompt_files) if prompts_restorable is None
+                                else prompts_restorable),
+                    "rerank": baseline_rerank_threshold is not None},
     )
+    # `spec` is the target's declared frame (ADR 0038). None is simple-rag's,
+    # and every default below is the text that frame always carried.
+    retrieval = spec.retrieval if spec else True
+    expectations = spec.metrics if spec else HEALTHY_EXPECTATION
+    metric_names = list(spec.metrics) if spec else list(METRIC_QUERIES)
+    unknown = [n for n in metric_names if n not in METRIC_QUERIES]
+    if unknown:
+        frame.problems.append(f"manifest names metrics Kavach cannot query: {unknown}")
+        metric_names = [n for n in metric_names if n in METRIC_QUERIES]
 
     # --- service identity, FIRST.
     # Without this the frame never names a service, so the model has to invent
@@ -330,25 +367,27 @@ def collect(
     # rejected - but the gap was here, not in the model.
     frame.add(
         eid="EV-S01", kind="service", name="application_service",
-        value="backend",
-        note="the FastAPI service that serves /v1/chat and owns retrieval; "
+        value=spec.application_service if spec else "backend",
+        note=spec.application_note if spec else
+             "the FastAPI service that serves /v1/chat and owns retrieval; "
              "use this exact name when the fault is in the application",
     )
     frame.add(
         eid="EV-S02", kind="service", name="declared_services",
-        value="backend, db, frontend, toxiproxy, prometheus",
+        value=(", ".join(declared_services) if spec and declared_services
+               else "backend, db, frontend, toxiproxy, prometheus"),
         note="the only valid values for the service field",
     )
 
     # --- metrics
-    for n, (name, expr) in enumerate(METRIC_QUERIES.items(), start=1):
+    for n, name in enumerate(metric_names, start=1):
         # `scope` returns `expr` byte-identical when `project` is empty, which
         # is the default. The evidence IDs are positional, so note that
         # scoping changes the VALUES a frame reports and never the ids.
-        value, note = reading(promql(prometheus_url, scope(project, expr)))
+        value, note = reading(promql(prometheus_url, scope(project, METRIC_QUERIES[name])))
         frame.add(
             eid=f"EV-M{n:02d}", kind="metric", name=name, value=value,
-            expected=HEALTHY_EXPECTATION.get(name, ""), note=note,
+            expected=expectations.get(name, ""), note=note,
         )
 
     # --- current configuration
@@ -356,10 +395,10 @@ def collect(
         cfg = client.config()
         settings = cfg.get("settings", {})
         base = baseline_settings or {}
-        for n, key in enumerate(
-            ("rerank_threshold", "llm_model", "llm_base_url", "max_tokens",
-             "chaos_enabled", "llm_timeout_s"), start=1
-        ):
+        config_keys = (spec.config_keys if spec else
+                       ["rerank_threshold", "llm_model", "llm_base_url",
+                        "max_tokens", "chaos_enabled", "llm_timeout_s"])
+        for n, key in enumerate(config_keys, start=1):
             live = settings.get(key)
             # The captured known-good sits in `expected`, so every config line
             # carries its own comparison and a drifted setting is visible
@@ -373,6 +412,8 @@ def collect(
             frame.add(eid=f"EV-C{n:02d}", kind="config", name=key,
                       value=live, expected=expected)
         live_hash = cfg.get("config_hash")
+        # EV-C07 and EV-C08 are FIXED ids: the RCA prompt names EV-C08. A
+        # target with fewer than six keys leaves a gap; the manifest allows six.
         frame.add(eid="EV-C07", kind="config", name="config_hash",
                   value=live_hash,
                   expected=(f"baseline {baseline_config_hash!r}"
@@ -401,11 +442,13 @@ def collect(
         frame.problems.append(f"could not read target config: {exc}")
 
     # --- the known-good value. Without it there is nothing to roll back TO.
-    frame.add(
-        eid="EV-B01", kind="baseline", name="baseline_rerank_threshold",
-        value=baseline_rerank_threshold,
-        note="captured known-good value; the repair restores this exact number",
-    )
+    # Only where there is retrieval: with none there is no rerank threshold.
+    if retrieval:
+        frame.add(
+            eid="EV-B01", kind="baseline", name="baseline_rerank_threshold",
+            value=baseline_rerank_threshold,
+            note="captured known-good value; the repair restores this exact number",
+        )
 
     # --- fast verification: the user-visible symptom
     frame.add(eid="EV-V00", kind="verification", name="fast_set_overall",
@@ -418,19 +461,23 @@ def collect(
             value=f"{'PASS' if c.passed else 'FAIL'} "
                   f"keyword={c.keyword_present} non_refusal={c.non_refusal} "
                   f"grounded={c.sources_block} {c.latency_s:.1f}s",
-            expected="PASS with keyword present, non-refusal, and a Sources block",
-            note="grounded=False means the answer carried no retrieved context",
+            expected=(spec.fast_case_expected if spec else
+                      "PASS with keyword present, non-refusal, and a Sources block"),
+            note=(spec.fast_case_note if spec else
+                  "grounded=False means the answer carried no retrieved context"),
         )
 
     # --- health
     frame.add(eid="EV-H01", kind="health", name="healthz",
               value=("ok" if fast_result.health_ok else "unhealthy")
                     + (f" ({fast_result.health_detail})" if fast_result.health_detail else ""),
-              expected="ok with database and ollama both ok")
+              expected=(spec.health_expected if spec
+                        else "ok with database and ollama both ok"))
 
     # --- recent logs, user content removed
     if include_logs:
-        for n, line in enumerate(_recent_logs(backend_container), start=1):
+        container = spec.log_container if spec else backend_container
+        for n, line in enumerate(_recent_logs(container), start=1):
             frame.add(eid=f"EV-L{n:02d}", kind="log", name="backend_log", value=line)
 
     return frame
