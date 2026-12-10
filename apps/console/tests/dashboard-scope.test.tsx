@@ -46,6 +46,9 @@ const makeSummary = (
   service: "backend",
   diagnosed_by: "llm_rca",
   outcome: `${status.toLowerCase()} outcome`,
+  app_id: "default",
+  resolution_status: "",
+  applied_fix: "",
 });
 
 const makeDetail = (

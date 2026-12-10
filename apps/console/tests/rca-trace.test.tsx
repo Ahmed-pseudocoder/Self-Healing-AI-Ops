@@ -46,6 +46,9 @@ const summaryOf = (inc: Incident): IncidentSummary => ({
   service: inc.service ?? null,
   diagnosed_by: inc.diagnosed_by,
   outcome: inc.outcome,
+  app_id: inc.app_id,
+  resolution_status: inc.resolution_status,
+  applied_fix: inc.applied_fix,
 });
 
 describe("phase 4 observed symptom, RCA trace, and remediation lifecycle", () => {

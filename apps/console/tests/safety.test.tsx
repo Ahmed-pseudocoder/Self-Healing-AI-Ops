@@ -530,6 +530,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: awaitingA.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
       {
         incident_id: "INC-220400",
@@ -542,6 +545,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "deterministic",
         outcome: awaitingB.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ];
 
@@ -817,6 +823,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: fx.awaitingIncident.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ]);
 
@@ -885,6 +894,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: fx.awaitingIncident.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ]);
     render(<OperationsPage />);
@@ -945,6 +957,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: awaitingA.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
       {
         incident_id: "INC-220400",
@@ -957,6 +972,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "deterministic",
         outcome: awaitingB.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ];
 
@@ -1089,6 +1107,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: awaitingA.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
       {
         incident_id: "INC-220400",
@@ -1101,6 +1122,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "deterministic",
         outcome: awaitingB.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ];
 
@@ -1208,6 +1232,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: awaitingA.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
       {
         incident_id: "INC-220400",
@@ -1220,6 +1247,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "deterministic",
         outcome: awaitingB.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ];
 
@@ -1620,6 +1650,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: awaitingA.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
       {
         incident_id: "INC-220400",
@@ -1632,6 +1665,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "deterministic",
         outcome: awaitingB.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ];
     let checkPhase: "still" | "missing" | "confirmed" = "still";
@@ -1745,6 +1781,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: awaitingA.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
       {
         incident_id: "INC-220400",
@@ -1757,6 +1796,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "deterministic",
         outcome: awaitingB.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ];
 
@@ -2178,6 +2220,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: awaitingA.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
       {
         incident_id: "INC-220400",
@@ -2190,6 +2235,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "deterministic",
         outcome: awaitingB.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ];
 
@@ -2312,6 +2360,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "llm_rca",
         outcome: awaitingA.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
       {
         incident_id: "INC-220400",
@@ -2324,6 +2375,9 @@ describe("approval panel", () => {
         service: "backend",
         diagnosed_by: "deterministic",
         outcome: awaitingB.outcome,
+        app_id: "default",
+        resolution_status: "",
+        applied_fix: "",
       },
     ];
 

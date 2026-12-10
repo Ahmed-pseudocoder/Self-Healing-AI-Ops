@@ -55,6 +55,9 @@ export const resolvedIncident: Incident = {
   service: "backend",
   diagnosed_by: "llm_rca",
   outcome: "resolved: rerank_threshold 0.999 -> 0.35 (restored from baseline)",
+  app_id: "default",
+  resolution_status: "resolved",
+  applied_fix: "rollback_config",
   escalation_reason: "",
   awaiting_approval: false,
   decision: {
@@ -187,6 +190,9 @@ export const summaries: IncidentSummary[] = [
     service: "backend",
     diagnosed_by: "llm_rca",
     outcome: resolvedIncident.outcome,
+    app_id: resolvedIncident.app_id,
+    resolution_status: resolvedIncident.resolution_status,
+    applied_fix: resolvedIncident.applied_fix,
   },
 ];
 

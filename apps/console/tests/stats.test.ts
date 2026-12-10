@@ -67,6 +67,9 @@ const inc = (
   service: "backend",
   diagnosed_by: "llm_rca",
   outcome: "",
+  app_id: "default",
+  resolution_status: "",
+  applied_fix: "",
 });
 
 describe("per fault class", () => {
